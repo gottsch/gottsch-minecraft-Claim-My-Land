@@ -16,3 +16,6 @@ gradle.log
 !/models/
 !*.md
 *.classpath
+
+# data generator cache
+/src/generated/resources/.cache/
