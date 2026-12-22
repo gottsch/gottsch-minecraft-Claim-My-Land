@@ -26,12 +26,14 @@ import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
 import mod.gottsch.neo.claimmyland.core.command.helper.CommandResponseFormatter;
 import mod.gottsch.neo.claimmyland.core.estate.Estate;
 import mod.gottsch.neo.claimmyland.core.estate.EstateTypeRegistry;
+import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
 import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -108,7 +110,8 @@ public class RelinquishEstateSubCommand implements SubCommand {
             return -1;
         }
 
-        estate.findParcels().forEach(parcel -> {
+        Set<Parcel> parcels = estate.findParcels();
+        parcels.forEach(parcel -> {
             try {
                 // unregister parcel
                 ParcelRegistry.unregisterParcel(source.getLevel(), parcel);
@@ -119,7 +122,10 @@ public class RelinquishEstateSubCommand implements SubCommand {
                 // create new estate (clears all whitelists)
                 Estate newEstate = EstateTypeRegistry.create(estate.getType());
                 newEstate.setOwnerId(estate.getOwnerId());
-                newEstate.setName(oldEstate.getName());
+                // each parcel gets its own estate, so only a single parcel can keep the name without duplicating it
+                newEstate.setName(parcels.size() == 1
+                        ? oldEstate.getName()
+                        : newEstate.defaultName(source.getLevel(), estate.getOwnerId()));
                 newEstate.setParcelType(oldEstate.getParcelType());
 
                 // mark as relinquished

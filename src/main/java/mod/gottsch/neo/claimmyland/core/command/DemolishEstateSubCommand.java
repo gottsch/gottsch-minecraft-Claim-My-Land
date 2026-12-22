@@ -37,6 +37,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -132,15 +133,13 @@ public class DemolishEstateSubCommand implements SubCommand {
             return -1;
         }
 
-        // copy props over
-        CompoundTag tag = new CompoundTag();
+        // add to the existing props ie size and nation
+        CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
         tag.putUUID(Deed.PARCEL_ID, parcel.getId());
         deed.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
 
-        if (parcel instanceof NationalizedParcel nationalizedParcel) {
-            tag.putUUID(Deed.NATION_ESTATE_ID, nationalizedParcel.getNationEstate().getId());
-        }
-        player.getInventory().add(deed);
+        // drops the deed at the player's feet if their inventory is full
+        ItemHandlerHelper.giveItemToPlayer(player, deed);
 
         ParcelRegistry.unregisterParcel(source.getLevel(), parcel);
         removeBorderStone(source.getLevel(), parcel);
@@ -153,7 +152,10 @@ public class DemolishEstateSubCommand implements SubCommand {
         return switch (parcel.getType()) {
             case PLAYER -> DeedFactory.createPlayerDeed(parcel.getSize());
             case NATION -> DeedFactory.createNationDeed(level, parcel.getSize());
-            case CITIZEN -> DeedFactory.createCitizenDeed(parcel.getSize(), parcel.getEstate().getId(), parcel.getEstate().getName());
+            case CITIZEN -> {
+                Estate nationEstate = ((NationalizedParcel) parcel).getNationEstate();
+                yield DeedFactory.createCitizenDeed(parcel.getSize(), nationEstate.getId(), nationEstate.getName());
+            }
             case ZONE, NONE -> ItemStack.EMPTY;
         };
     }

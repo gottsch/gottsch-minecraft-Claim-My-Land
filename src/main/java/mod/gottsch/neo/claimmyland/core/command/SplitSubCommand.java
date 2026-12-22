@@ -23,7 +23,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.EstateContext;
+import mod.gottsch.neo.claimmyland.core.estate.EstateTypeRegistry;
 import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
 import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
 import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
@@ -116,17 +116,19 @@ public class SplitSubCommand implements SubCommand {
         }
 
         // create new estate
-        Estate estateContext = new EstateContext();
+        Estate estateContext = EstateTypeRegistry.create(estate.get().isNation()
+                ? EstateTypeRegistry.NATION_ESTATE_TYPE : EstateTypeRegistry.ESTATE_TYPE);
+        estateContext.setParcelType(estate.get().getParcelType());
         estateContext.setOwnerId(estate.get().getOwnerId());
         estateContext.setName(estate.get().defaultName(player.get()));
         estateContext.setBlockWhitelist(estate.get().getBlockWhitelist());
         estateContext.setBlockTagWhitelist(estate.get().getBlockTagWhitelist());
         estateContext.setItemWhitelist(estate.get().getItemWhitelist());
         estateContext.setItemTagWhitelist(estate.get().getItemTagWhitelist());
-        // update parcel
+        // move the parcel to the new estate. this also registers the estate
+        ParcelRegistry.unregisterParcel(source.getLevel(), parcel.get());
         parcel.get().setEstate(estateContext);
-        // register estate
-        EstateRegistry.register(estateContext);
+        ParcelRegistry.register(source.getLevel(), parcel.get());
 
         sendSuccess(source, "estate.split.success");
         save(source.getLevel());

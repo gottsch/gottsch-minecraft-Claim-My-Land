@@ -155,11 +155,12 @@ public class PlayerParcel extends AbstractClaimableParcel {
             return PlacementResult.SUCCESS;
         }
 
-        // Reclaiming a relinquished Citizen — placement is allowed at this gate.
-        // The actual reclaim eligibility (geometry match, owner rules) is checked
-        // downstream in claimRelinquishedCitizenParcel / transferParcelOwnership.
+        // Reclaiming a relinquished Citizen — the Nation's borders apply as they do
+        // for a new claim. The size of the deed is checked in Deed.useOn().
         if (parent.isCitizen() && parent.getEstate().isRelinquished()) {
-            return PlacementResult.SUCCESS;
+            return isKeptOutOf(((CitizenParcel) parent).getNationEstate())
+                    ? PlacementResult.NATION_CLOSED
+                    : PlacementResult.SUCCESS;
         }
 
         // enclosing parcel is a Citizen or Player — invalid host
@@ -219,9 +220,6 @@ public class PlayerParcel extends AbstractClaimableParcel {
         citizenParcel.setSize(getSize());
         citizenParcel.setCoords(getCoords());
         citizenParcel.setOwnerId(getOwnerId());
-
-        // register the player before the parcel to save a network call to Mojang API
-        ClaimResult result = citizenParcel.nameAndRegister(level);
 
         return citizenParcel.nameAndRegister(level);
     }

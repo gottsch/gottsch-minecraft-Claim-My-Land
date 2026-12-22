@@ -62,13 +62,20 @@ public class ParcelRegistry {
 
     /*
      * interval binary spanning tree. main data structure for searchable areas in 3 dimensions.
-     * note - this bst does not contain parcels but only area (min coords -> max coords) of the parcel and the id of the owner.
+     * note - this bst does not contain parcels but only area (min coords -> max coords) of the parcel and the id of the parcel.
      */
     private static final CoordsIntervalTree<UUID> TREE = new CoordsIntervalTree<>();
     /*
      * supporting data structure for buffered parcels ie areas with a "buffer" zone around them.
      */
     private static final CoordsIntervalTree<UUID> BUFFER_TREE = new CoordsIntervalTree<>();
+    /*
+     * true when a parcel was removed after the trees were built.
+     * CoordsIntervalTree.delete() (GottschCore 2.6 - 2.10) can leave a wrong min/max on the remaining nodes, which
+     * hides parcels that are still registered. so nothing is deleted from the trees; they are rebuilt from
+     * PARCELS_BY_ID before the next search.
+     */
+    private static volatile boolean treesStale = false;
     /*
      * map of parcels by owner id. convenience map
      */
@@ -78,15 +85,9 @@ public class ParcelRegistry {
      */
     private static final Map<UUID, List<Parcel>> PARCELS_BY_FRIENDS = new HashMap<>();
     /*
-     * map of parcels by coords. main storage of parcels.
-     * note - the min coords are used as the key.
+     * map of parcels by parcel id. main storage of parcels.
+     * note - coords can't be the key: nested parcels can share a corner, as can parcels in different dimensions.
      */
-    private static final Map<ICoords, Parcel> PARCELS_BY_COORDS = new HashMap<>();
-    /*
-     * supporting map of buffered parcels.
-     */
-    private static final Map<ICoords, Parcel> BUFFER_PARCELS_BY_COORDS = new HashMap<>();
-
     private static final Map<UUID, Parcel> PARCELS_BY_ID = new HashMap<>();
 
     private static final Map<UUID, Set<Parcel>> PARCELS_BY_ESTATE_ID = new HashMap<>();
@@ -97,17 +98,19 @@ public class ParcelRegistry {
     private ParcelRegistry() {}
 
     /**
-     *
+     * removes every parcel, and every estate as an estate can't exist without a parcel.
      */
     public static synchronized void clear() {
         PARCELS_BY_OWNER.clear();
         PARCELS_BY_FRIENDS.clear();
-        PARCELS_BY_COORDS.clear();
-        BUFFER_PARCELS_BY_COORDS.clear();
+        PARCELS_BY_ID.clear();
+        PARCELS_BY_ESTATE_ID.clear();
         TREE.clear();
         BUFFER_TREE.clear();
+        treesStale = false;
         ParcelChunkIndex.clear();
         REGION_CACHE.invalidateAll();
+        EstateRegistry.clear();
     }
 
     /**
@@ -137,7 +140,7 @@ public class ParcelRegistry {
 //        ClaimMyLand.LOGGER.debug("saving parcel registry...");
 
         ListTag list = new ListTag();
-        PARCELS_BY_COORDS.forEach((coords, parcel) -> {
+        PARCELS_BY_ID.values().forEach(parcel -> {
             if (ClaimMyLand.LOGGER.isDebugEnabled()) {
                 ClaimMyLand.LOGGER.debug("registry saving parcel -> {}", parcel);
             }
@@ -196,8 +199,7 @@ public class ParcelRegistry {
         String dim = effectiveDimension(parcel.getDimension());
         BUFFER_TREE.insert(new CoordsInterval<>(
                 inflatedBox.getMinCoords(), inflatedBox.getMaxCoords(),
-                parcel.getOwnerId(), dim));
-        BUFFER_PARCELS_BY_COORDS.put(inflatedBox.getMinCoords(), parcel);
+                parcel.getId(), dim));
     }
 
     /**
@@ -214,7 +216,7 @@ public class ParcelRegistry {
     public static String toJson() {
         Gson gson = new Gson();
         ObjectMapper mapper = new ObjectMapper(gson);
-        return mapper.writeValueAsString(PARCELS_BY_COORDS);
+        return mapper.writeValueAsString(PARCELS_BY_ID);
     }
 
     /*
@@ -243,8 +245,13 @@ public class ParcelRegistry {
         ClaimMyLand.LOGGER.debug("adding parcel to registry -> {}", parcel);
 
         try {
-            // add to parcels by coords
-            registerCoords(parcel);
+            // a parcel without a position or size throws here, before anything is stored
+            parcel.getBox();
+
+            replaceExisting(parcel);
+
+            // add to the main storage
+            registerParcel(parcel);
 
             registerOwner(parcel);
 
@@ -264,10 +271,33 @@ public class ParcelRegistry {
             EstateRegistry.register(parcel.getEstate());
 
         } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("error attempting to register parcel", parcel.getId());
+            ClaimMyLand.LOGGER.error("error attempting to register parcel {}", parcel.getId(), e);
             return Optional.empty();
         }
         return Optional.of(parcel);
+    }
+
+    /**
+     * ensures that registering a parcel neither adds a second entry for it nor overwrites a different parcel.
+     */
+    private static void replaceExisting(Parcel parcel) {
+        Parcel existing = PARCELS_BY_ID.get(parcel.getId());
+        if (existing == null) {
+            return;
+        }
+        boolean isSameLand = existing.getMinCoords().equals(parcel.getMinCoords())
+                && existing.getMaxCoords().equals(parcel.getMaxCoords())
+                && effectiveDimension(existing.getDimension()).equals(effectiveDimension(parcel.getDimension()));
+        if (existing == parcel || isSameLand) {
+            removeFromMaps(existing);
+        } else {
+            // ex. both were claimed with copies of the same deed
+            UUID newId = UUID.randomUUID();
+            ClaimMyLand.LOGGER.warn("parcel id {} is already used by a parcel at {}. the parcel at {} now has id {}.",
+                    parcel.getId(), existing.getMinCoords().toShortString(),
+                    parcel.getMinCoords().toShortString(), newId);
+            parcel.setId(newId);
+        }
     }
 
 //    public static synchronized void registerNation(Parcel parcel) {
@@ -283,14 +313,34 @@ public class ParcelRegistry {
         String dim = effectiveDimension(parcel.getDimension());
         TREE.insert(new CoordsInterval<>(
                 parcel.getMinCoords(), parcel.getMaxCoords(),
-                parcel.getOwnerId(), dim));
+                parcel.getId(), dim));
     }
 
-    public static synchronized void registerCoords(Parcel parcel) {
+    /**
+     * rebuilds both trees if a parcel was removed since they were built.
+     */
+    private static void ensureTreesCurrent() {
+        if (!treesStale) {
+            return;
+        }
+        synchronized (ParcelRegistry.class) {
+            if (!treesStale) {
+                return;
+            }
+            TREE.clear();
+            BUFFER_TREE.clear();
+            PARCELS_BY_ID.values().forEach(parcel -> {
+                registerTree(parcel);
+                registerBuffer(parcel);
+            });
+            treesStale = false;
+        }
+    }
+
+    private static void registerParcel(Parcel parcel) {
         PARCELS_BY_ID.put(parcel.getId(), parcel);
         PARCELS_BY_ESTATE_ID.computeIfAbsent(parcel.getEstate().getId(), k -> new HashSet<>())
                 .add(parcel);
-        PARCELS_BY_COORDS.put(parcel.getMinCoords(), parcel);
     }
 
     /**
@@ -298,27 +348,8 @@ public class ParcelRegistry {
      * @param parcel
      */
     public static synchronized void unregisterParcel(Parcel parcel) {
-        // remove from the TREE
-        unregisterTree(parcel);
-
-        unregisterOwner(parcel);
-
-        // remove from friends
-        unregisterFriends(parcel);
-
-        // remove from coords (also removes ability of Estate finding parcel ie Estate.getParcels() )
-        unregisterCoords(parcel);
-
-        // remove from buffer map
-        unregisterBuffer(parcel);
-
-        // unindex the parcel
-        String dimension = parcel.getDimension() != null
-                ? parcel.getDimension()
-                : "minecraft:overworld";
-        ParcelChunkIndex.unindex(parcel, dimension);
-
-        REGION_CACHE.invalidateByParcel(parcel.getId());
+        // also removes ability of Estate finding parcel ie Estate.findParcels()
+        removeFromMaps(parcel);
 
         // if nation remove from special map/registry
 //        unregisterNation(parcel);
@@ -330,6 +361,27 @@ public class ParcelRegistry {
     }
 
     /**
+     * removes a parcel from every map, index and cache.
+     * the maps are searched by parcel id, because the parcel's owner, friends or estate may have changed
+     * since it was registered.
+     */
+    private static void removeFromMaps(Parcel parcel) {
+        UUID id = parcel.getId();
+        PARCELS_BY_ID.remove(id);
+        PARCELS_BY_OWNER.values().forEach(parcels -> parcels.removeIf(p -> p.getId().equals(id)));
+        PARCELS_BY_FRIENDS.values().forEach(parcels -> parcels.removeIf(p -> p.getId().equals(id)));
+        PARCELS_BY_ESTATE_ID.values().forEach(parcels -> parcels.removeIf(p -> p.getId().equals(id)));
+        PARCELS_BY_ESTATE_ID.values().removeIf(Set::isEmpty);
+
+        // unindex the parcel
+        ParcelChunkIndex.unindex(parcel, effectiveDimension(parcel.getDimension()));
+
+        REGION_CACHE.invalidateByParcel(id);
+
+        treesStale = true;
+    }
+
+    /**
      * Unregisters a parcel and notifies nearby clients.
      * Use this overload from command and block entity code where ServerLevel
      * is available.
@@ -337,32 +389,6 @@ public class ParcelRegistry {
     public static synchronized void unregisterParcel(ServerLevel level, Parcel parcel) {
         unregisterParcel(parcel);
         CMLNetwork.removeParcelFromTracking(level, parcel);
-    }
-
-    public static synchronized void unregisterBuffer(Parcel parcel) {
-        Box inflatedBox = inflateParcelBox(parcel);
-        BUFFER_PARCELS_BY_COORDS.remove(inflatedBox.getMinCoords());
-        String dim = effectiveDimension(parcel.getDimension());
-        BUFFER_TREE.delete(new CoordsInterval<>(
-                inflatedBox.getMinCoords(), inflatedBox.getMaxCoords(),
-                parcel.getOwnerId(), dim));
-    }
-
-    public static synchronized void unregisterCoords(Parcel parcel) {
-        PARCELS_BY_ID.remove(parcel.getId());
-        Set<Parcel> estateSet = PARCELS_BY_ESTATE_ID.get(parcel.getEstate().getId());
-        if (estateSet != null) {
-            estateSet.remove(parcel);
-            if (estateSet.isEmpty()) PARCELS_BY_ESTATE_ID.remove(parcel.getEstate().getId());
-        }
-        PARCELS_BY_COORDS.remove(parcel.getMinCoords());
-    }
-
-    public static synchronized void unregisterTree(Parcel parcel) {
-        String dim = effectiveDimension(parcel.getDimension());
-        TREE.delete(new CoordsInterval<>(
-                parcel.getMinCoords(), parcel.getMaxCoords(),
-                parcel.getOwnerId(), dim));
     }
 
 //    public static synchronized void unregisterNation(Parcel parcel) {
@@ -458,7 +484,7 @@ public class ParcelRegistry {
      */
     public static List<Parcel> findByParcel(Predicate<Parcel> predicate) {
         List<Parcel> parcels = new ArrayList<>();
-        PARCELS_BY_COORDS.values().forEach(parcel -> {
+        PARCELS_BY_ID.values().forEach(parcel -> {
             if (predicate.test(parcel)) {
                 parcels.add(parcel);
             }
@@ -467,14 +493,14 @@ public class ParcelRegistry {
     }
 
     public static List<Parcel> findByNationName(String nationName) {
-        return PARCELS_BY_COORDS.values().stream()
+        return PARCELS_BY_ID.values().stream()
                 .filter(p -> (p instanceof NationParcel))
                 .filter(p -> (nationName.equals((p.getName()))))
                 .toList();
     }
 
     public static List<Parcel> findChildrenByNationId(UUID nationId) {
-        return PARCELS_BY_COORDS.values().stream()
+        return PARCELS_BY_ID.values().stream()
                 .filter(p -> ((p instanceof CitizenParcel || p instanceof ZoneParcel)))
                 .map(p -> (NationalizedParcel) p)
                 .filter(nationalizedParcel -> nationalizedParcel.getNationEstate().getId().equals(nationId))
@@ -487,12 +513,13 @@ public class ParcelRegistry {
 //                .collect(Collectors.toSet());
 //    }
 
+    /** returns a detached set ie it is safe to register and unregister parcels while looping over it. */
     public static Set<Parcel> findAllByEstateId(UUID estateId) {
-        return PARCELS_BY_ESTATE_ID.getOrDefault(estateId, Collections.emptySet());
+        return new HashSet<>(PARCELS_BY_ESTATE_ID.getOrDefault(estateId, Collections.emptySet()));
     }
 
     public static Set<Parcel> findAllByNationEstateId(UUID nationEstateId) {
-        return PARCELS_BY_COORDS.values().stream()
+        return PARCELS_BY_ID.values().stream()
                 .filter(parcel -> parcel instanceof NationalizedParcel)
                 .map(parcel -> (NationalizedParcel)parcel)
                 .filter(parcel -> parcel.getNationEstate().getId().equals(nationEstateId))
@@ -513,7 +540,7 @@ public class ParcelRegistry {
      * @return
      */
     public static List<Parcel> findAbandoned() {
-        return PARCELS_BY_COORDS.values().stream()
+        return PARCELS_BY_ID.values().stream()
                 .filter(p -> (p.getOwnerId() == null))
                 .toList();
     }
@@ -562,7 +589,7 @@ public class ParcelRegistry {
     public static List<Parcel> findBuffer(ICoords coords1, ICoords coords2,
                                           boolean findFast, boolean includeBorder,
                                           String dimension) {
-        return getBufferParcels(
+        return getAsParcels(
                 findBufferRaw(coords1, coords2, findFast, includeBorder, dimension));
     }
 
@@ -575,24 +602,7 @@ public class ParcelRegistry {
         List<Parcel> parcels = new ArrayList<>();
         intervals.forEach(i -> {
             // find the parcel from the map
-            Parcel p = PARCELS_BY_COORDS.get(((CoordsInterval<UUID>)i).getCoords1());
-            if (p != null) {
-                parcels.add(p);
-            }
-        });
-        return parcels;
-    }
-
-    /**
-     * returns a buffer parcel list from the given interval list
-     * @param intervals
-     * @return
-     */
-    public static List<Parcel> getBufferParcels(List<IInterval<UUID>> intervals) {
-        List<Parcel> parcels = new ArrayList<>();
-        intervals.forEach(i -> {
-            // find the parcel from the map
-            Parcel p = BUFFER_PARCELS_BY_COORDS.get(((CoordsInterval<UUID>)i).getCoords1());
+            Parcel p = PARCELS_BY_ID.get(i.getData());
             if (p != null) {
                 parcels.add(p);
             }
@@ -619,7 +629,7 @@ public class ParcelRegistry {
                 findRaw(coords1, coords2, findFast, includeBorder, dimension);
         List<Box> boxes = new ArrayList<>();
         intervals.forEach(i -> {
-            Parcel p = PARCELS_BY_COORDS.get(((CoordsInterval<UUID>) i).getCoords1());
+            Parcel p = PARCELS_BY_ID.get(i.getData());
             if (p != null) {
                 boxes.add(new Box(
                         ((CoordsInterval<UUID>) i).getCoords1(),
@@ -643,6 +653,7 @@ public class ParcelRegistry {
                                                  String dimension) {
         CoordsInterval<UUID> test = new CoordsInterval<>(coords1, coords2);
         test.setDimension(effectiveDimension(dimension));
+        ensureTreesCurrent();
         return TREE.getOverlapping(TREE.getRoot(), test, findFast, includeBorder);
     }
 
@@ -651,6 +662,7 @@ public class ParcelRegistry {
                                                        String dimension) {
         CoordsInterval<UUID> test = new CoordsInterval<>(coords1, coords2);
         test.setDimension(effectiveDimension(dimension));
+        ensureTreesCurrent();
         return BUFFER_TREE.getOverlapping(BUFFER_TREE.getRoot(), test, findFast, includeBorder);
     }
 
@@ -906,7 +918,10 @@ public class ParcelRegistry {
             parcel = parcels.get(0);
             for (Parcel p : parcels) {
                 if (p != parcel) {
-                    if (p.getArea() < parcel.getArea()) {
+                    // equal areas ie a citizen that fills its zone: the nested parcel wins
+                    if (p.getArea() < parcel.getArea()
+                            || (p.getArea() == parcel.getArea()
+                            && ParcelType.isAllowedAncestor(parcel.getType(), p.getType()))) {
                         parcel = p;
                     }
                 }
@@ -943,7 +958,7 @@ public class ParcelRegistry {
     }
 
     public static int size() {
-        return PARCELS_BY_COORDS.size();
+        return PARCELS_BY_ID.size();
     }
 
     /**
@@ -952,11 +967,15 @@ public class ParcelRegistry {
      * @return
      */
     public static Optional<Parcel> findByName(String name) {
-        return PARCELS_BY_COORDS.values().stream().filter(p -> p.getName().equalsIgnoreCase(name)).findFirst();
+        return PARCELS_BY_ID.values().stream().filter(p -> p.getName().equalsIgnoreCase(name)).findFirst();
     }
 
     public static void transferParcelOwnership(ServerLevel level, Parcel parcel, UUID newOwnerUuid) {
-        REGION_CACHE.invalidateByParcel(parcel.getId());
+        // a nation's zones, citizens and unused citizen deeds refer to the id of its estate, so that estate must be kept
+        if (parcel.isNation() && parcel.getEstate().findParcels().size() == 1) {
+            EstateRegistry.transfer(level, parcel.getEstate(), newOwnerUuid);
+            return;
+        }
 
         // unregister parcel
         ParcelRegistry.unregisterParcel(level, parcel);
@@ -1001,15 +1020,6 @@ public class ParcelRegistry {
                 .add(parcel);
     }
 
-    public static void unregisterOwner(Parcel parcel) {
-        if (ObjectUtils.isNotEmpty(parcel.getOwnerId())) {
-            List<Parcel> parcels = PARCELS_BY_OWNER.get(parcel.getOwnerId());
-            if (!parcels.isEmpty()) {
-                parcels.removeIf(p -> p.getId().equals(parcel.getId()));
-            }
-        }
-    }
-
     public static void registerFriends(Parcel parcel) {
         if (ObjectUtils.isNotEmpty(parcel.getEstate().getPlayerWhitelist())) {
             // add to parcels_by_friends
@@ -1018,15 +1028,6 @@ public class ParcelRegistry {
                             .add(parcel)
             );
         }
-    }
-
-    public static void unregisterFriends(Parcel parcel) {
-        parcel.getEstate().getPlayerWhitelist().forEach(friend -> {
-            List<Parcel> parcelList = PARCELS_BY_FRIENDS.get(friend);
-            if (!parcelList.isEmpty()) {
-                parcelList.removeIf(p -> p.getId().equals(parcel.getId()));
-            }
-        });
     }
 
     /**
@@ -1038,12 +1039,7 @@ public class ParcelRegistry {
         List<IInterval<UUID>> intervals =
                 findRaw(coords1, coords2, false, true, dimension);
         if (intervals.isEmpty()) return Optional.empty();
-        List<Parcel> parcels = getAsParcels(intervals);
-        if (parcels.isEmpty()) {
-            TREE.delete(intervals.get(0)); // stale interval cleanup
-            return Optional.empty();
-        }
-        return intervals.size() > 1 ? findLeastSignificant(parcels) : Optional.of(parcels.get(0));
+        return findLeastSignificant(getAsParcels(intervals));
     }
 
     /**
@@ -1211,6 +1207,6 @@ public class ParcelRegistry {
 
     // expose a detached parcel list
     public static List<Parcel> getParcels() {
-        return new ArrayList<>(PARCELS_BY_COORDS.values());
+        return new ArrayList<>(PARCELS_BY_ID.values());
     }
 }

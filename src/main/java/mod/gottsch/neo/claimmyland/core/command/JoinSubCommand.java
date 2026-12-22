@@ -158,7 +158,8 @@ public class JoinSubCommand implements SubCommand {
             // update the estate
             parcel.setEstate(estate.get());
 
-            boolean nameExists = mainParcels.stream()
+            // look up the parcels again to include the ones that were just joined
+            boolean nameExists = estate.get().findParcels().stream()
                     .anyMatch(parcel1 -> parcel1.getName().equalsIgnoreCase(parcel.getName()));
 
             if (nameExists) {

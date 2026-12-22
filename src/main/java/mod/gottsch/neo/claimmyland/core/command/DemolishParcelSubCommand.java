@@ -37,6 +37,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -145,7 +146,8 @@ public class DemolishParcelSubCommand implements SubCommand {
                     deed.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
                 }
 
-                player.getInventory().add(deed);
+                // drops the deed at the player's feet if their inventory is full
+                ItemHandlerHelper.giveItemToPlayer(player, deed);
             }
 
             // remove the parcel

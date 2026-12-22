@@ -68,6 +68,12 @@ public class NationEstateContext extends AbstractEstate implements NationEstate 
     }
 
     @Override
+    public void changeOwner(UUID newOwnerId) {
+        super.changeOwner(newOwnerId);
+        getPlayerBlacklist().clear();
+    }
+
+    @Override
     public ResourceLocation getType() {
         return EstateTypeRegistry.ESTATE_TYPE;
     }

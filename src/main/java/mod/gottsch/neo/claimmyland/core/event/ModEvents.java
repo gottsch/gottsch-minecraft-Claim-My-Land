@@ -46,12 +46,19 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -65,6 +72,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -512,8 +520,19 @@ public class ModEvents {
             return;
         }
 
-        // chunk pre-filter
+        // event.getPos() is the player's position, but a bucket changes the block that the player is aiming at
         BlockPos pos = event.getPos();
+        ItemStack heldItem = event.getItemStack();
+        boolean isBucket = heldItem.getItem() instanceof BucketItem;
+        if (isBucket) {
+            Optional<BlockPos> target = findBucketTarget(event.getLevel(), event.getEntity(), (BucketItem) heldItem.getItem());
+            if (target.isEmpty()) {
+                return;
+            }
+            pos = target.get();
+        }
+
+        // chunk pre-filter
         String dimension = getDimensionString(event.getLevel());
         if (!ParcelChunkIndex.isChunkClaimed(pos.getX(), pos.getZ(), dimension)) {
             return; // O(1) — this chunk has no parcels, skip BST entirely
@@ -530,11 +549,6 @@ public class ModEvents {
 
 //        if (event.getEntity() instanceof Player) {
 
-        ItemStack heldItem = ItemStack.EMPTY;
-        if (event.getHand() == InteractionHand.MAIN_HAND) {
-            heldItem = ((Player) event.getEntity()).getItemInHand(InteractionHand.MAIN_HAND);
-        } // TODO check other hand
-
         // Consumables (food, potions, milk) only affect the player — never restrict them inside a parcel.
         UseAnim useAnim = heldItem.getUseAnimation();
         if (useAnim == UseAnim.EAT || useAnim == UseAnim.DRINK) {
@@ -543,12 +557,16 @@ public class ModEvents {
 
         if (!ParcelRegistry.hasInteractAccess(
                 (ServerPlayer) event.getEntity(),
-                Coords.of(event.getPos()),
-                getDimensionString(event.getLevel()),
+                Coords.of(pos),
+                dimension,
                 heldItem)) {
             event.setCanceled(true);
+            if (isBucket) {
+                // the client has already filled or emptied its own copy of the bucket
+                event.getEntity().inventoryMenu.sendAllDataToRemote();
+            }
             if (ClaimMyLand.LOGGER.isDebugEnabled()) {
-                ClaimMyLand.LOGGER.debug("denied right click -> {} @ {} w/ hand -> {}", event.getEntity().getDisplayName().getString(), Coords.of(event.getPos()).toShortString(), event.getHand().toString());
+                ClaimMyLand.LOGGER.debug("denied right click -> {} @ {} w/ hand -> {}", event.getEntity().getDisplayName().getString(), Coords.of(pos).toShortString(), event.getHand().toString());
             }
 //                if (event.getHand() == InteractionHand.MAIN_HAND) { // reduces to only 1 message per action
 //                    if (!event.getLevel().isClientSide()) {
@@ -560,6 +578,29 @@ public class ModEvents {
 //        else if (ParcelRegistry.intersectsParcel(Coords.of(event.getPos()))) {
 //            event.setCanceled(true);
 //        }
+    }
+
+    /**
+     * finds the block that a bucket would fill or empty. uses the same targeting as BucketItem.use().
+     *
+     * @return empty if the player isn't aiming at a block within reach
+     */
+    private static Optional<BlockPos> findBucketTarget(Level level, Player player, BucketItem bucket) {
+        boolean isEmptyBucket = bucket.content == Fluids.EMPTY;
+        BlockHitResult hit = Item.getPlayerPOVHitResult(level, player,
+                isEmptyBucket ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE);
+        if (hit.getType() != HitResult.Type.BLOCK) {
+            return Optional.empty();
+        }
+
+        BlockPos pos = hit.getBlockPos();
+        BlockState state = level.getBlockState(pos);
+        // an empty bucket takes from the block itself, and a full one can waterlog it
+        if (isEmptyBucket || (state.getBlock() instanceof LiquidBlockContainer container
+                && container.canPlaceLiquid(player, level, pos, state, bucket.content))) {
+            return Optional.of(pos);
+        }
+        return Optional.of(pos.relative(hit.getDirection()));
     }
 
     @SubscribeEvent

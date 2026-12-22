@@ -24,11 +24,9 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
 import mod.gottsch.neo.claimmyland.core.command.helper.CommandResponseFormatter;
 import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
 import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerLevel;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.Optional;
@@ -125,7 +123,7 @@ public class TransferEstateSubCommand implements SubCommand {
             return -1;
         }
 
-        transfer(source.getLevel(), estate.get(), newOwnerUuid.get());
+        EstateRegistry.transfer(source.getLevel(), estate.get(), newOwnerUuid.get());
 
         sendLines(source,
                 CommandResponseFormatter.formatOwnershipTransferred(
@@ -136,15 +134,5 @@ public class TransferEstateSubCommand implements SubCommand {
 
         save(source.getLevel());
         return 1;
-    }
-
-    private static void transfer(ServerLevel level, Estate estate, UUID newOwnerUuid) {
-        Estate newEstate = EstateRegistry.transfer(estate, newOwnerUuid);
-
-        // update owner time for all parcels
-        long gameTime = level.getGameTime();
-        newEstate.findParcels().forEach(parcel -> {
-            CMLNetwork.syncParcelToTrackingPlayers(level, parcel);
-        });
     }
 }

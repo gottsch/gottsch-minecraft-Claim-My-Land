@@ -19,6 +19,8 @@
 
 package mod.gottsch.neo.claimmyland.core.parcel;
 
+import mod.gottsch.neo.claimmyland.core.estate.Estate;
+import mod.gottsch.neo.claimmyland.core.estate.NationEstate;
 import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
 import mod.gottsch.neo.claimmyland.core.util.ModUtil;
 import mod.gottsch.neo.gottschcore.spatial.Box;
@@ -32,6 +34,20 @@ import java.util.Optional;
  * @author by Mark Gottschling on 2/26/2026
  */
 public abstract class AbstractClaimableParcel extends AbstractParcel {
+
+    /**
+     * closed borders keep out every deed, except a Citizen deed that was created for that Nation.
+     */
+    protected boolean isKeptOutOf(Estate nation) {
+        if (nation instanceof NationEstate nationEstate && nationEstate.getAccessType() == NationAccessType.OPEN) {
+            return false;
+        }
+        boolean isCitizenOfNation = nation != null
+                && this instanceof NationalizedParcel citizen
+                && citizen.getNationEstate() != null
+                && nation.getId().equals(citizen.getNationEstate().getId());
+        return !isCitizenOfNation;
+    }
 
     protected boolean isRelinquishedCitizenClaim(Parcel parentParcel, Box parcelBox) {
         return parentParcel.isCitizen() && parentParcel.getEstate().isRelinquished();

@@ -150,8 +150,9 @@ public class CitizenParcel extends AbstractClaimableParcel implements Nationaliz
             // inside a Nation directly — must be inside a Zone instead.
             // Surface closed/blacklist as the more specific reason if applicable,
             // since those would also block any subsequent attempt via a Zone.
+            // A deed of this Nation isn't affected by closed borders.
             NationParcel nation = (NationParcel) parent;
-            if (nation.getAccessType() == NationAccessType.CLOSED) {
+            if (isKeptOutOf(nation.getEstate())) {
                 return PlacementResult.NATION_CLOSED;
             }
             if (nation.getBlacklist() != null && nation.getBlacklist().contains(getOwnerId())) {
@@ -162,9 +163,10 @@ public class CitizenParcel extends AbstractClaimableParcel implements Nationaliz
 
         if (parent.isZone()) {
             // inside a Zone — check the enclosing Nation's policy via the
-            // NationalizedParcel contract on the Zone itself.
+            // NationalizedParcel contract on the Zone itself. Closed borders only
+            // keep out foreign deeds; a deed of this Nation may still be placed.
             NationalizedParcel nationalized = (NationalizedParcel) parent;
-            if (nationalized.getAccessType() == NationAccessType.CLOSED) {
+            if (isKeptOutOf(nationalized.getNationEstate())) {
                 return PlacementResult.NATION_CLOSED;
             }
             // Nation blacklist check requires walking from Zone → Nation. The
@@ -195,14 +197,14 @@ public class CitizenParcel extends AbstractClaimableParcel implements Nationaliz
 
         if (parent.isCitizen() && parent.getEstate().isRelinquished()) {
             /*
-             * Reclaiming a relinquished Citizen — placement is allowed at this
-             * gate. The actual reclaim eligibility (geometry match, owner rules,
-             * estate validity) is checked downstream in
-             * claimRelinquishedCitizenParcel / transferParcelOwnership. Returning
-             * SUCCESS here lets the Foundation Stone preview and the deed click
-             * proceed; downstream still has the final say.
+             * Reclaiming a relinquished Citizen — the Nation's borders apply as
+             * they do for a new claim. The size of the deed is checked in
+             * Deed.useOn(), because the Foundation Stone and the claim both use
+             * the size of the relinquished parcel.
              */
-            return PlacementResult.SUCCESS;
+            return isKeptOutOf(((CitizenParcel) parent).getNationEstate())
+                    ? PlacementResult.NATION_CLOSED
+                    : PlacementResult.SUCCESS;
         }
 
         // enclosing parcel is a Citizen or Player
