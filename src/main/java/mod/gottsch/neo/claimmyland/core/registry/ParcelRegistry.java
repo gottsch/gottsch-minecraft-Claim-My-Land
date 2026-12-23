@@ -734,8 +734,12 @@ public class ParcelRegistry {
                 .orElse(true);
     }
 
+    /**
+     * Whether the player may use the block itself, ex. open a door. What the player holds does not matter:
+     * a deed or a whitelisted item may be used on the land, but it does not open anything.
+     */
     public static boolean hasInteractAccess(ServerPlayer player, ICoords coords, String dimension,
-                                            BlockState state, ItemStack heldItem) {
+                                            BlockState state) {
         return resolveParcelCached(player, coords, dimension)
                 .map(parcel -> {
                     ClaimMyLand.LOGGER.debug("[hasInteractAccess] block={}, coords={}, parcel={}, blockWhitelist={}",
@@ -757,15 +761,7 @@ public class ParcelRegistry {
                             return true;
                         }
                     }
-                    if (heldItem != null && !heldItem.isEmpty()) {
-                        for (String tagName : parcel.getEstate().getItemTagWhitelist()) {
-                            if (TagHelper.doesItemBelongToTag(heldItem.getItem(), ResourceLocation.parse(tagName))) return true;
-                        }
-                        for (String itemName : parcel.getEstate().getItemWhitelist()) {
-                            if (ModUtil.getName(heldItem.getItem()).equals(ResourceLocation.parse(itemName))) return true;
-                        }
-                    }
-                    return parcel.grantsAccess(player.getUUID(), heldItem);
+                    return parcel.grantsAccess(player.getUUID());
                 })
                 .orElse(true);
 
@@ -1011,6 +1007,19 @@ public class ParcelRegistry {
         if (!state.is(ModTags.Blocks.FIRE_BLOCKS)) return false;
         return findLeastSignificant(coords, dimension)
                 .map(parcel -> parcel.getEstate().isPreventFireSpread())
+                .orElse(false);
+    }
+
+    /**
+     * Whether a piston may move a block from or to a position, or put its arm there. It acts for the owner
+     * of the land it stands on. On open land it has no owner, so it may not touch any parcel.
+     */
+    public static boolean isPistonAllowed(ICoords piston, ICoords moved, String dimension) {
+        Optional<Parcel> target = findLeastSignificant(moved, dimension);
+        if (target.isEmpty()) return true;
+        return findLeastSignificant(piston, dimension)
+                .map(own -> own.getId().equals(target.get().getId())
+                        || target.get().grantsAccess(own.getOwnerId()))
                 .orElse(false);
     }
 
