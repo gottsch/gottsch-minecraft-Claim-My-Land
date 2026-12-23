@@ -36,6 +36,16 @@ public interface EstateView {
     /** The zones and citizens of a nation. */
     Collection<Estate> tenants(UUID nationId);
 
+    /** Whether a player owns a citizen parcel in the nation that some land belongs to. */
+    default boolean isCitizen(UUID playerId, Estate land) {
+        if (!land.type().hasCitizens()) {
+            return false;
+        }
+        UUID nationId = land.type() == EstateType.NATION ? land.id() : land.nationId();
+        return tenants(nationId).stream().anyMatch(tenant -> tenant.type() == EstateType.CITIZEN
+                && !tenant.relinquished() && playerId.equals(tenant.ownerId()));
+    }
+
     /**
      * Every parcel whose surrounding box reaches into the given space. A parcel that is not
      * rectangular may still miss it.

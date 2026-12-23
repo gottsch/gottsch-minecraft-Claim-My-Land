@@ -25,8 +25,11 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
+import mod.gottsch.neo.claimmyland.core.claim.AccessGroup;
+import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
+import mod.gottsch.neo.claimmyland.core.claim.BlockException;
+import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
 import mod.gottsch.neo.claimmyland.core.claim.CircleFootprint;
 import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
@@ -36,14 +39,17 @@ import mod.gottsch.neo.claimmyland.core.claim.Footprint;
 import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * How an estate is written down. The world's save file and the JSON backups share this one description,
@@ -56,8 +62,6 @@ public final class EstateCodecs {
     private static final Codec<UUID> ID = Codec.STRING.comapFlatMap(EstateCodecs::parseId, UUID::toString);
 
     private static final Codec<Set<UUID>> IDS = sorted(ID, Comparator.naturalOrder());
-
-    private static final Codec<Set<String>> NAMES = sorted(Codec.STRING, Comparator.naturalOrder());
 
     private static final MapCodec<RectFootprint> RECT = RecordCodecBuilder.mapCodec(it -> it.group(
             Codec.INT.fieldOf("x").forGetter(RectFootprint::minX),
@@ -98,11 +102,32 @@ public final class EstateCodecs {
     ).apply(it, (id, name, dimension, footprint, minY, maxY, budget) ->
             new Parcel(id, name.orElse(null), dimension, footprint, minY, maxY, budget)));
 
+    private static final Codec<Visitors> VISITORS = byName(Visitors.class);
+
+    private static final Codec<Map.Entry<BlockSpot, BlockException>> BLOCK_EXCEPTION =
+            RecordCodecBuilder.create(it -> it.group(
+                    Codec.STRING.fieldOf("dimension").forGetter(entry -> entry.getKey().dimension()),
+                    Codec.INT.fieldOf("x").forGetter(entry -> entry.getKey().x()),
+                    Codec.INT.fieldOf("y").forGetter(entry -> entry.getKey().y()),
+                    Codec.INT.fieldOf("z").forGetter(entry -> entry.getKey().z()),
+                    Codec.STRING.fieldOf("block").forGetter(entry -> entry.getValue().block()),
+                    byName(AccessGroup.class).fieldOf("group").forGetter(entry -> entry.getValue().group()),
+                    VISITORS.fieldOf("visitors").forGetter(entry -> entry.getValue().visitors())
+            ).apply(it, (dimension, x, y, z, block, group, visitors) -> Map.entry(
+                    new BlockSpot(dimension, x, y, z), new BlockException(block, group, visitors))));
+
+    private static final Codec<Map<BlockSpot, BlockException>> BLOCK_EXCEPTIONS = BLOCK_EXCEPTION.listOf().xmap(
+            entries -> entries.stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> b)),
+            exceptions -> List.copyOf(exceptions.entrySet()));
+
     private static final Codec<AccessPolicy> ACCESS = RecordCodecBuilder.create(it -> it.group(
             IDS.optionalFieldOf("players", Set.of()).forGetter(AccessPolicy::players),
             IDS.optionalFieldOf("blacklist", Set.of()).forGetter(AccessPolicy::blacklist),
-            Codec.unboundedMap(byName(AccessList.class), NAMES).optionalFieldOf("lists", Map.of())
-                    .forGetter(AccessPolicy::lists),
+            Codec.unboundedMap(byName(AccessGroup.class), VISITORS).optionalFieldOf("groups", Map.of())
+                    .forGetter(AccessPolicy::groups),
+            Codec.unboundedMap(byName(AccessKind.class), Codec.unboundedMap(Codec.STRING, VISITORS))
+                    .optionalFieldOf("exceptions", Map.of()).forGetter(AccessPolicy::kinds),
+            BLOCK_EXCEPTIONS.optionalFieldOf("blocks", Map.of()).forGetter(AccessPolicy::blocks),
             Codec.unboundedMap(byName(EstateFlag.class), Codec.BOOL).optionalFieldOf("flags", Map.of())
                     .forGetter(AccessPolicy::flags),
             byName(NationAccess.class).optionalFieldOf("nationAccess", NationAccess.CLOSED)

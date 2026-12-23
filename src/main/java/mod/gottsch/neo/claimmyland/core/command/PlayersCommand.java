@@ -21,11 +21,8 @@ package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-
-import java.util.Arrays;
 
 /**
  *
@@ -54,12 +51,8 @@ public class PlayersCommand {
 	}
 
 	static LiteralArgumentBuilder<CommandSourceStack> estates(Whose whose) {
-		LiteralArgumentBuilder<CommandSourceStack> whitelist = Commands.literal("whitelist")
-				.then(new FriendsWhitelistSubCommand().build(whose))
-				.then(new AutoWhitelistSubCommand().build(whose));
-		Arrays.stream(WhitelistType.values()).filter(type -> type != WhitelistType.FRIENDS)
-				.forEach(type -> whitelist.then(new WhitelistSubCommand(type).build(whose)));
 		return Commands.literal("estate")
+				.then(new AccessSubCommand().build(whose))
 				.then(new AccessTypeSubCommand().build(whose))
 				.then(new ListEstateSubCommand().build(whose))
 				.then(new EstateDetailsSubCommand().build(whose))
@@ -71,7 +64,9 @@ public class PlayersCommand {
 				.then(new RemoveEstateSubCommand().build(whose))
 				.then(new TransferEstateSubCommand().build(whose))
 				.then(new PreventFireSpreadSubCommand().build(whose))
-				.then(whitelist)
+				.then(Commands.literal("whitelist")
+						.then(new FriendsWhitelistSubCommand().build(whose))
+						.then(new AutoWhitelistSubCommand().build(whose)))
 				.then(new NationBlacklistSubCommand().build(whose));
 	}
 }

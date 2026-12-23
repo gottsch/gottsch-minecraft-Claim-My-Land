@@ -35,8 +35,8 @@ import java.util.UUID;
 import static mod.gottsch.neo.claimmyland.core.command.helper.FormatterConstants.*;
 
 /**
- * formats all whitelist types — player, block, block-tag, item, item-tag, entity,
- * entity-tag — for display in chat. Extracted from EstateDisplayFormatter.
+ * formats the lists of friends and of blacklisted players for display in chat.
+ * Extracted from EstateDisplayFormatter.
  *
  * <p>all public methods return {@code List<Component>} (one entry per logical line)
  * so callers can append to an existing message list or forward to Chat Plus.</p>
@@ -57,8 +57,8 @@ public class WhitelistFormatter {
         lines.add(Component.literal(LangUtil.INDENT4 + title).withStyle(BOLD_YELLOW)
                 .append(ownerName != null ? playerWhitelistAddIconOps(ownerName, estateName)
                         : playerWhitelistAddIcon(estateName))
-                .append(ownerName != null ? whitelistClearIconOps(ownerName, estateName, WhitelistType.FRIENDS)
-                        : whitelistClearIcon(estateName, WhitelistType.FRIENDS)));
+                .append(ownerName != null ? whitelistClearIconOps(ownerName, estateName)
+                        : whitelistClearIcon(estateName)));
         lines.add(Component.literal(TITLE_BAR).withStyle(BOLD_YELLOW));
         lines.add(newline());
         if (players.isEmpty()) {
@@ -93,30 +93,7 @@ public class WhitelistFormatter {
         return lines;
     }
 
-    /** @param ownerName the owner if an op asked, or null */
-    public static List<Component> formatStandAloneGenericWhitelist(Set<String> ids, WhitelistType type, String title,
-                                                                   String estateName, @Nullable String ownerName) {
-        List<Component> lines = new ArrayList<>();
-        lines.add(Component.literal(TITLE_BAR).withStyle(ChatFormatting.BOLD, type.getColor()));
-        lines.add(Component.literal(LangUtil.INDENT4 + title)
-                .withStyle(ChatFormatting.BOLD, type.getColor())
-                .append(ownerName != null ? whitelistClearIconOps(ownerName, estateName, type)
-                        : whitelistClearIcon(estateName, type)));
-        lines.add(Component.literal(TITLE_BAR).withStyle(ChatFormatting.BOLD, type.getColor()));
-        lines.add(newline());
-        if (ids.isEmpty()) {
-            lines.add(Component.literal("No entries in whitelist").withStyle(ChatFormatting.GRAY));
-            lines.add(newline());
-            return lines;
-        }
-        lines.add(line("", "Total: ", String.valueOf(ids.size())));
-        lines.add(newline());
-        lines.addAll(formatGenericList(ids, type, ""));
-        lines.add(newline());
-        return lines;
-    }
-
-    public static List<Component> formatClearConfirmation(String estateName, WhitelistType type, int count,
+    public static List<Component> formatClearConfirmation(String estateName, int count,
                                                           @Nullable String ownerName) {
         List<Component> lines = new ArrayList<>();
         lines.add(Component.literal("⚠ WARNING").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
@@ -127,8 +104,8 @@ public class WhitelistFormatter {
         lines.add(newline());
         lines.add(Component.translatable(LangUtil.chat("estate.whitelist.clear.confirm.body"), count, estateName)
                 .withStyle(ChatFormatting.GRAY)
-                .append(ownerName != null ? whitelistClearConfirmIconOps(ownerName, estateName, type)
-                        : whitelistClearConfirmIcon(estateName, type)));
+                .append(ownerName != null ? whitelistClearConfirmIconOps(ownerName, estateName)
+                        : whitelistClearConfirmIcon(estateName)));
         lines.add(newline());
         return lines;
     }
@@ -163,16 +140,5 @@ public class WhitelistFormatter {
                                 : ownerName != null ? playerBlacklistRemoveIconOps(ownerName, estateName, name)
                                         : playerBlacklistRemoveIcon(estateName, name)))
                 .toList();
-    }
-
-    static List<Component> formatGenericList(Set<String> ids, WhitelistType type, String indent) {
-        List<Component> lines = new ArrayList<>();
-        List<String> sorted = ids.stream().sorted().toList();
-        for (int i = 0; i < sorted.size(); i++) {
-            lines.add(Component.literal(indent + (i == sorted.size() - 1 ? LAST_BRANCH : BRANCH))
-                    .append(Component.literal(sorted.get(i)).withStyle(type.getColor())));
-        }
-        lines.add(newline());
-        return lines;
     }
 }

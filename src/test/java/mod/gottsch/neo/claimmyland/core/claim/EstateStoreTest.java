@@ -126,7 +126,7 @@ class EstateStoreTest {
     void lookupsFollowTheOwner() {
         Estate estate = world.claim(EstateType.PERSONAL, ANN, null, box(0, 0, 10, 10));
         assertEquals(List.of(estate), store.ownedBy(ANN));
-        world.change(EstateChange.transfer(store, estate.id(), BOB));
+        world.change(EstateChange.transfer(store, estate.id(), BOB, AccessPolicy::startingFor));
         assertEquals(List.of(), store.ownedBy(ANN));
         assertEquals(BOB, store.ownedBy(BOB).get(0).ownerId());
         assertEquals(BOB, store.parcel(estate.parcels().get(0).id()).orElseThrow().estate().ownerId());
@@ -241,12 +241,16 @@ class EstateStoreTest {
     @Test
     void listsAreNeverShared() {
         java.util.HashSet<UUID> friends = new java.util.HashSet<>(Set.of(BOB));
-        AccessPolicy policy = AccessPolicy.NONE.withPlayers(friends).withList(AccessList.BLOCKS, Set.of("a:b"));
+        AccessPolicy policy = AccessPolicy.NONE.withPlayers(friends)
+                .withException(AccessKind.BLOCK, "a:b", Visitors.EVERYONE);
         friends.add(ANN);
         assertEquals(Set.of(BOB), policy.players());
         assertThrows(UnsupportedOperationException.class, () -> policy.players().add(ANN));
-        assertThrows(UnsupportedOperationException.class, () -> policy.list(AccessList.BLOCKS).add("c:d"));
-        assertEquals(Set.of(), policy.list(AccessList.ITEMS));
+        assertThrows(UnsupportedOperationException.class, 
+                () -> policy.exceptions(AccessKind.BLOCK).put("c:d", Visitors.EVERYONE));
+        assertThrows(UnsupportedOperationException.class, () -> policy.groups().clear());
+        assertThrows(UnsupportedOperationException.class, () -> policy.blocks().clear());
+        assertEquals(Map.of(), policy.exceptions(AccessKind.ITEM));
         assertEquals(policy, policy.withFlag(EstateFlag.ALLOW_PVP, true).withFlag(EstateFlag.ALLOW_PVP, null));
         assertTrue(policy.flag(EstateFlag.ALLOW_PVP).isEmpty());
     }

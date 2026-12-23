@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * One complete change: estates to add or replace, and estates to delete. It is judged as a whole by
@@ -57,30 +58,34 @@ public record EstateChange(List<Estate> put, Set<UUID> remove) {
     }
 
     /**
-     * Hands an estate to a new owner, who starts with empty lists. A nation's zones go with it,
-     * while its citizens keep their own land.
+     * Hands an estate to a new owner, who starts without the old one's friends and settings. A nation's zones
+     * go with it, while its citizens keep their own land.
+     *
+     * @param starting what a new estate of a type starts with
      */
-    public static EstateChange transfer(EstateView view, UUID estateId, UUID newOwnerId) {
+    public static EstateChange transfer(EstateView view, UUID estateId, UUID newOwnerId,
+                                        Function<EstateType, AccessPolicy> starting) {
         List<Estate> put = new ArrayList<>();
         Estate estate = view.get(estateId).orElseThrow(() -> new IllegalArgumentException("no such estate"));
-        put.add(handOver(estate, newOwnerId));
+        put.add(handOver(estate, newOwnerId, starting));
         for (Estate tenant : view.tenants(estateId)) {
             if (tenant.type() == EstateType.ZONE) {
-                put.add(handOver(tenant, newOwnerId));
+                put.add(handOver(tenant, newOwnerId, starting));
             }
         }
         return new EstateChange(put, Set.of());
     }
 
-    private static Estate handOver(Estate estate, UUID newOwnerId) {
+    private static Estate handOver(Estate estate, UUID newOwnerId, Function<EstateType, AccessPolicy> starting) {
         return estate.withOwner(newOwnerId)
-                .withAccess(AccessPolicy.DEFAULT.withNationAccess(estate.access().nationAccess()))
+                .withAccess(starting.apply(estate.type()).withNationAccess(estate.access().nationAccess()))
                 .withBorderViewers(Set.of())
                 .withRelinquished(false);
     }
 
     /**
-     * Moves the parcels of one estate into another. A nation's zones and citizens move along, and its unused
+     * Moves the parcels of one estate into another, whose settings then go for them too. Only the exceptions
+     * for single blocks come along. A nation's zones and citizens move along, and its unused
      * citizen deeds stay good.
      */
     public static EstateChange join(EstateView view, Estate into, Estate from) {
@@ -92,7 +97,8 @@ public record EstateChange(List<Estate> put, Set<UUID> remove) {
             formerIds.add(from.id());
             formerIds.addAll(from.formerIds());
         }
-        put.add(into.withParcels(parcels).withFormerIds(formerIds));
+        put.add(into.withParcels(parcels).withAccess(into.access().withBlocksOf(from.access()))
+                .withFormerIds(formerIds));
         Collection<Estate> tenants = view.tenants(from.id());
         tenants.forEach(tenant -> put.add(tenant.withNation(into.id())));
         return new EstateChange(put, Set.of(from.id()));

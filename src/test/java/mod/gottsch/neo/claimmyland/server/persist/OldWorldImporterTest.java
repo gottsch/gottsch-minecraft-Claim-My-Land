@@ -18,7 +18,7 @@
  */
 package mod.gottsch.neo.claimmyland.server.persist;
 
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
+import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRules;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimSettings;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
@@ -28,6 +28,7 @@ import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -193,12 +194,15 @@ class OldWorldImporterTest {
         add("PLAYER", home, null, 0, 0, 10, 10);
         Estate estate = run().estates().get(0);
         assertEquals(Set.of(BOB), estate.access().players());
-        assertEquals(Set.of("test:blockwhitelist"), estate.access().list(AccessList.BLOCKS));
-        assertEquals(Set.of("test:blocktagwhitelist"), estate.access().list(AccessList.BLOCK_TAGS));
-        assertEquals(Set.of("test:itemwhitelist"), estate.access().list(AccessList.ITEMS));
-        assertEquals(Set.of("test:itemtagwhitelist"), estate.access().list(AccessList.ITEM_TAGS));
-        assertEquals(Set.of("test:entityspawnwhitelist"), estate.access().list(AccessList.ENTITY_SPAWNS));
-        assertEquals(Set.of("test:entityspawntagwhitelist"), estate.access().list(AccessList.ENTITY_SPAWN_TAGS));
+        // open to everyone, as they were. The switches stay off, since they are wider than any list
+        assertEquals(Map.of("test:blockwhitelist", Visitors.EVERYONE, "#test:blocktagwhitelist", Visitors.EVERYONE),
+                estate.access().exceptions(AccessKind.BLOCK));
+        assertEquals(Map.of("test:itemwhitelist", Visitors.EVERYONE, "#test:itemtagwhitelist", Visitors.EVERYONE),
+                estate.access().exceptions(AccessKind.ITEM));
+        assertEquals(Map.of("test:entityspawnwhitelist", Visitors.EVERYONE,
+                "#test:entityspawntagwhitelist", Visitors.EVERYONE), estate.access().exceptions(AccessKind.CREATURE));
+        assertEquals(Map.of(), estate.access().groups());
+        assertEquals(Map.of(), estate.access().blocks());
         assertFalse(estate.access().flag(EstateFlag.PREVENT_FIRE_SPREAD).orElseThrow());
         assertTrue(estate.access().flag(EstateFlag.AUTO_WHITELIST).orElseThrow());
     }
@@ -211,7 +215,8 @@ class OldWorldImporterTest {
         assertEquals("minecraft:overworld", estate.parcels().get(0).dimension());
         assertTrue(estate.access().flag(EstateFlag.PREVENT_FIRE_SPREAD).orElseThrow());
         assertFalse(estate.access().flag(EstateFlag.AUTO_WHITELIST).orElseThrow());
-        assertEquals(Set.of("claimmyland:entity_spawn_whitelist"), estate.access().list(AccessList.ENTITY_SPAWN_TAGS));
+        assertEquals(Map.of("#claimmyland:entity_spawn_whitelist", Visitors.EVERYONE),
+                estate.access().exceptions(AccessKind.CREATURE));
         assertEquals(NationAccess.CLOSED, estate.access().nationAccess());
     }
 

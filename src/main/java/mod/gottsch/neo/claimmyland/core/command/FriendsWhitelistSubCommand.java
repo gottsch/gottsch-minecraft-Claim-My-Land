@@ -22,7 +22,6 @@ package mod.gottsch.neo.claimmyland.core.command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
 import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistFormatter;
-import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistType;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
@@ -40,11 +39,9 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  */
 public class FriendsWhitelistSubCommand implements SubCommand {
 
-    private static final WhitelistType TYPE = WhitelistType.FRIENDS;
-
     @Override
     public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
-        return Commands.literal(TYPE.getCommand())
+        return Commands.literal("friends")
                 .then(Commands.literal(ADD).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
                         .then(SubCommand.text(PLAYER_NAME, PLAYER_NAMES)
                                 .executes(whose.run((context, ownerId) -> add(context.getSource(), ownerId,
@@ -103,7 +100,7 @@ public class FriendsWhitelistSubCommand implements SubCommand {
 
     private static int askToClear(CommandSourceStack source, UUID ownerId, String estateName, Whose whose) {
         return withEstate(source, ownerId, estateName, "estate.unable_to_locate", estate -> {
-            sendLines(source, WhitelistFormatter.formatClearConfirmation(estate.name(), TYPE,
+            sendLines(source, WhitelistFormatter.formatClearConfirmation(estate.name(),
                     estate.access().players().size(),
                     whose == Whose.NAMED ? Claims.playerName(ownerId) : null));
             return DONE;

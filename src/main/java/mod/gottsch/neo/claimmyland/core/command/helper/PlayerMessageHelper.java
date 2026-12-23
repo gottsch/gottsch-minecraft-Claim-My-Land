@@ -30,9 +30,9 @@ import net.minecraft.world.entity.player.Player;
  * // Unexpected error in catch block
  * PlayerMessageHelper.unexpectedError(player);
  *
- * // Pre-built formatter output (whitelist responses, display lists, etc.)
+ * // Pre-built formatter output (display lists, etc.)
  * PlayerMessageHelper.sendLines(player,
- *         CommandResponseFormatter.formatWhitelistAdded(WhitelistType.BLOCK, entryName, estateName, estateId));
+ *         AccessFormatter.formatAccess(estate, null));
  * </pre>
  *
  * @see CommandHelper

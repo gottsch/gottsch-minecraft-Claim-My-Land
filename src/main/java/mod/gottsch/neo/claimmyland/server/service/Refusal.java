@@ -49,5 +49,10 @@ public enum Refusal {
     RELINQUISHED,
     ONLY_PARCEL,
     NOT_A_CITIZEN,
-    NOT_A_NATION
+    NOT_A_NATION,
+
+    /** Only the land of nations and zones has citizens, and creatures are never any. */
+    NO_CITIZENS_HERE,
+    /** An exception for a block that is somewhere else. */
+    NOT_ON_THE_LAND
 }

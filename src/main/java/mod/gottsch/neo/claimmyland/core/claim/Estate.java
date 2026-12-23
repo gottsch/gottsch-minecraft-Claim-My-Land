@@ -63,6 +63,8 @@ public record Estate(UUID id, EstateType type, UUID ownerId, String name, UUID n
                 throw new IllegalArgumentException("parcel " + parcel.id() + " is listed twice");
             }
         }
+        // what was said about a block that is no longer on the land must not come back later
+        access = access.within(parcels);
         borderViewers = Set.copyOf(borderViewers);
         formerIds = Set.copyOf(formerIds);
     }

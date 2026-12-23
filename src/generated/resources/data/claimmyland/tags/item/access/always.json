@@ -1,0 +1,17 @@
+{
+  "values": [
+    "minecraft:book",
+    "minecraft:enchanted_book",
+    "minecraft:writable_book",
+    "minecraft:written_book",
+    "minecraft:knowledge_book",
+    "minecraft:map",
+    "minecraft:filled_map",
+    "minecraft:compass",
+    "minecraft:recovery_compass",
+    "minecraft:clock",
+    "minecraft:spyglass",
+    "minecraft:goat_horn",
+    "minecraft:shield"
+  ]
+}

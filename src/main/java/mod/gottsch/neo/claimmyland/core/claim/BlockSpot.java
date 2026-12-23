@@ -19,15 +19,27 @@
 package mod.gottsch.neo.claimmyland.core.claim;
 
 /**
- * The whitelists of an estate that hold IDs. Players have a list of their own.
+ * Where a block is.
  *
- * @author Mark Gottschling on 12/21/2026
+ * @author Mark Gottschling on 12/23/2026
  */
-public enum AccessList {
-    BLOCKS,
-    BLOCK_TAGS,
-    ITEMS,
-    ITEM_TAGS,
-    ENTITY_SPAWNS,
-    ENTITY_SPAWN_TAGS
+public record BlockSpot(String dimension, int x, int y, int z) implements Comparable<BlockSpot> {
+
+    public BlockSpot {
+        if (dimension == null) {
+            throw new IllegalArgumentException("the dimension is missing");
+        }
+    }
+
+    public boolean isIn(Parcel parcel) {
+        return dimension.equals(parcel.dimension()) && parcel.contains(x, y, z);
+    }
+
+    @Override
+    public int compareTo(BlockSpot other) {
+        int order = dimension.compareTo(other.dimension);
+        order = order != 0 ? order : Integer.compare(x, other.x);
+        order = order != 0 ? order : Integer.compare(z, other.z);
+        return order != 0 ? order : Integer.compare(y, other.y);
+    }
 }

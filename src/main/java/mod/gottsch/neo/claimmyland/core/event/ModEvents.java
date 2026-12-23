@@ -25,23 +25,23 @@ import mod.gottsch.neo.claimmyland.core.block.entity.FoundationStoneBlockEntity;
 import mod.gottsch.neo.claimmyland.core.command.helper.PlayerMessageHelper;
 import mod.gottsch.neo.claimmyland.core.item.Deed;
 import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.Pistons;
 import mod.gottsch.neo.claimmyland.server.Protection;
+import mod.gottsch.neo.claimmyland.server.VisitorAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BoatItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlockContainer;
-import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -59,6 +59,7 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.level.PistonEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -117,6 +118,26 @@ public class ModEvents {
         }
     }
 
+    /** Last of all, when nothing has stopped it. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void afterBlockBreak(BlockEvent.BreakEvent event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            VisitorAccess.blockBroken(level, event.getPos(), event.getState());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void afterBlockPlace(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
+        List<BlockSnapshot> replaced = event instanceof BlockEvent.EntityMultiPlaceEvent multi
+                ? multi.getReplacedBlockSnapshots() : List.of(event.getBlockSnapshot());
+        // anything that an item changes is reported as placed, such as a door that is waxed
+        replaced.stream().filter(snapshot -> snapshot.getState().canBeReplaced())
+                .forEach(snapshot -> VisitorAccess.blockPlaced(level, snapshot.getPos()));
+    }
+
     private static boolean mayPlace(Protection.Action action, Entity entity, ServerLevel level, BlockSnapshot replaced) {
         BlockPos pos = replaced.getPos();
         // a deed has its own rules for where its stone may stand, and takes the last one away
@@ -154,7 +175,7 @@ public class ModEvents {
                 level.getBlockState(event.getPos()), held)) {
             return;
         }
-        if (held.getItem() instanceof Deed || Protection.isAllowedItem(level, event.getPos(), held)) {
+        if (held.getItem() instanceof Deed || Protection.isAllowedItem(event.getEntity(), level, event.getPos(), held)) {
             // deeds and allowed items may be used on the land, but they open no doors there
             event.setUseBlock(TriState.FALSE);
         } else {
@@ -173,10 +194,12 @@ public class ModEvents {
         if (animation == UseAnim.EAT || animation == UseAnim.DRINK) {
             return;
         }
-        // a bucket acts where the player looks, not where they stand
+        // buckets and boats act where the player looks, not where they stand
         boolean isBucket = held.getItem() instanceof BucketItem;
         Optional<BlockPos> pos = isBucket
-                ? findBucketTarget(level, event.getEntity(), (BucketItem) held.getItem()) : Optional.of(event.getPos());
+                ? findBucketTarget(level, event.getEntity(), (BucketItem) held.getItem())
+                : held.getItem() instanceof BoatItem ? findBoatTarget(level, event.getEntity())
+                : Optional.of(event.getPos());
         if (pos.isPresent() && !Protection.allows(Protection.Action.USE_ITEM, event.getEntity(), level, pos.get(),
                 null, held)) {
             event.setCanceled(true);
@@ -185,6 +208,13 @@ public class ModEvents {
                 event.getEntity().inventoryMenu.sendAllDataToRemote();
             }
         }
+    }
+
+    /** The water or the block that a boat would be put on. */
+    private static Optional<BlockPos> findBoatTarget(Level level, Player player) {
+        BlockHitResult hit = Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.ANY);
+        return hit.getType() == HitResult.Type.BLOCK ? Optional.of(BlockPos.containing(hit.getLocation()))
+                : Optional.empty();
     }
 
     /** The block that a bucket would empty into, or take its liquid from. */
@@ -249,53 +279,16 @@ public class ModEvents {
         }
     }
 
-    /** Nothing may be pushed or pulled into claimed land, out of it, or around in it from outside. */
+    /**
+     * Only for a piston that extends. Stopping one that retracts would leave it stuck, so it lets go of what
+     * it may not pull instead. PistonBaseBlockMixin sees to that.
+     */
     @SubscribeEvent
     public static void onPiston(PistonEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel level)) {
-            return;
-        }
-        BlockPos piston = event.getPos();
-        boolean isExtending = event.getPistonMoveType() == PistonEvent.PistonMoveType.EXTEND;
-        if (!isExtending && !level.getBlockState(piston).is(Blocks.STICKY_PISTON)) {
-            return;
-        }
-        PistonStructureResolver moved = event.getStructureHelper();
-        if (moved == null || !(isExtending ? moved.resolve()
-                : resolveWithoutArm(level, event.getFaceOffsetPos(), moved))) {
-            return;
-        }
-        boolean isAllowed = !isExtending || Protection.allowsPiston(level, piston, event.getFaceOffsetPos());
-        for (BlockPos pos : moved.getToPush()) {
-            isAllowed = isAllowed && Protection.allowsPiston(level, piston, pos)
-                    && Protection.allowsPiston(level, piston, pos.relative(moved.getPushDirection()));
-        }
-        for (BlockPos pos : moved.getToDestroy()) {
-            isAllowed = isAllowed && Protection.allowsPiston(level, piston, pos);
-        }
-        if (!isAllowed) {
+        if (event.getPistonMoveType() == PistonEvent.PistonMoveType.EXTEND
+                && event.getLevel() instanceof ServerLevel level
+                && !Pistons.mayExtend(level, event.getPos(), event.getDirection())) {
             event.setCanceled(true);
-        }
-    }
-
-    /**
-     * The arm is still there when a piston is about to pull, and counts as something in the way. The game
-     * takes it out before it looks, so this does the same, without anything else noticing.
-     */
-    private static boolean resolveWithoutArm(ServerLevel level, BlockPos armPos, PistonStructureResolver moved) {
-        BlockState arm = level.getBlockState(armPos);
-        if (!arm.is(Blocks.PISTON_HEAD) && !arm.is(Blocks.MOVING_PISTON)) {
-            return moved.resolve();
-        }
-        LevelChunkSection section = level.getChunk(armPos).getSection(level.getSectionIndex(armPos.getY()));
-        int x = armPos.getX() & 15;
-        int y = armPos.getY() & 15;
-        int z = armPos.getZ() & 15;
-        section.setBlockState(x, y, z, Blocks.AIR.defaultBlockState(), false);
-        try {
-            return moved.resolve();
-        } finally {
-            section.setBlockState(x, y, z, arm, false);
         }
     }
 

@@ -186,12 +186,7 @@ public class EstateDisplayFormatter {
             lines.addAll(WhitelistFormatter.formatEstateDetailsPlayers(level, access.blacklist(), estate.name(), false));
             lines.add(newline());
         }
-        formatList(lines, access, WhitelistType.BLOCK, "estate.block.whitelist", "blocks");
-        formatList(lines, access, WhitelistType.BLOCK_TAG, "estate.block_tag.whitelist", "block tags");
-        formatList(lines, access, WhitelistType.ITEM, "estate.item.whitelist", "items");
-        formatList(lines, access, WhitelistType.ITEM_TAG, "estate.item_tag.whitelist", "item tags");
-        formatList(lines, access, WhitelistType.ENTITY, "estate.entity_spawn.whitelist", "entities");
-        formatList(lines, access, WhitelistType.ENTITY_TAG, "estate.entity_spawn_tag.whitelist", "entity tags");
+        lines.addAll(AccessFormatter.formatRules(estate, null));
 
         lines.add(Component.literal("▼ Parcels (" + estate.parcels().size() + "):").withStyle(BOLD_AQUA));
         for (int i = 0; i < estate.parcels().size(); i++) {
@@ -217,17 +212,6 @@ public class EstateDisplayFormatter {
         }
         lines.add(newline());
         return lines;
-    }
-
-    private static void formatList(List<Component> lines, AccessPolicy access, WhitelistType type, String titleKey,
-                                   String unit) {
-        Set<String> ids = access.list(type.getList());
-        lines.add(heading(Component.translatable(LangUtil.chat(titleKey)),
-                " (" + ids.size() + " " + unit + ")", ChatFormatting.AQUA));
-        if (!ids.isEmpty()) {
-            lines.addAll(WhitelistFormatter.formatGenericList(ids, type, ""));
-        }
-        lines.add(newline());
     }
 
     // ===== PARTS OF BOTH =====

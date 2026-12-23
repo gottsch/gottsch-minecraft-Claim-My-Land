@@ -21,14 +21,18 @@ package mod.gottsch.neo.claimmyland.gametest;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
+import mod.gottsch.neo.claimmyland.core.claim.AccessGroup;
+import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
+import mod.gottsch.neo.claimmyland.core.claim.BlockException;
+import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest.Tool;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
 import mod.gottsch.neo.claimmyland.core.claim.EstateFlag;
 import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 import mod.gottsch.neo.claimmyland.core.config.Config;
 import mod.gottsch.neo.claimmyland.core.item.DeedFactory;
 import mod.gottsch.neo.claimmyland.server.Claims;
@@ -37,8 +41,10 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -106,6 +112,9 @@ public class CommandTests {
         }
     }
 
+    /** A block on the land of the nation. */
+    private static final BlockPos LOOKED_AT = new BlockPos(X + 580, Y, Z + 80);
+
     /** Something that makes sense in {@link #prepareFor}. */
     private static String sample(String path, String argument) {
         boolean isNationCommand = path.contains("blacklist") || path.contains("access");
@@ -120,11 +129,12 @@ public class CommandTests {
             case "parcel_name" -> path.contains("relinquish") ? "c1" : "p2";
             case "new_name" -> "fresh";
             case "new_owner_name", "player_name" -> "bob";
-            case "pos" -> X + " " + Y + " " + Z;
+            case "pos" -> path.contains("access") ? LOOKED_AT.getX() + " " + LOOKED_AT.getY() + " " + LOOKED_AT.getZ()
+                    : X + " " + Y + " " + Z;
             case "give_item" -> "marker";
             case "filename" -> "nothing.json";
-            case "value" -> path.contains("tag") ? "minecraft:doors" : path.contains("entit") ? "minecraft:zombie"
-                    : path.contains("item") ? "minecraft:stick" : "minecraft:lever";
+            case "value" -> path.contains(" creature") ? "minecraft:zombie" : path.contains(" item") ? "minecraft:stick"
+                    : "#minecraft:doors";
             default -> argument.contains("size") ? "10" : argument.contains("access") ? "OPEN" : "true";
         };
     }
@@ -145,15 +155,19 @@ public class CommandTests {
         Estate stall = stage.citizen(stage.alice, gar, "stall", X + 512, Y, Z + 12, 10, 10, 10);
         stage.more(stall, "c2", X + 530, Y, Z + 12, 10, 10, 10);
         stage.access(gar, access -> access.withBlacklist(Set.of(stage.bob.getUUID())));
+        if (command.contains(" access ")) {
+            stage.put(LOOKED_AT, Blocks.BARREL);
+            stage.alice.setPos(LOOKED_AT.getX() + 0.5, LOOKED_AT.getY() + 1, LOOKED_AT.getZ() + 0.5);
+            stage.alice.setXRot(90);
+            // for those that remove one
+            stage.access(gar, access -> access.withException(AccessKind.BLOCK, "#minecraft:doors", Visitors.CITIZENS)
+                    .withException(AccessKind.ITEM, "minecraft:stick", Visitors.CITIZENS)
+                    .withException(AccessKind.CREATURE, "minecraft:zombie", Visitors.EVERYONE)
+                    .withBlock(new BlockSpot(Stage.OVERWORLD, LOOKED_AT.getX(), LOOKED_AT.getY(), LOOKED_AT.getZ()),
+                            new BlockException("minecraft:barrel", AccessGroup.STORAGE, Visitors.CITIZENS)));
+        }
         if (!command.contains("add")) {
-            stage.access(base, access -> {
-                AccessPolicy changed = access.withPlayers(Set.of(stage.bob.getUUID()));
-                for (AccessList list : AccessList.values()) {
-                    changed = changed.withList(list, Set.of("minecraft:doors", "minecraft:zombie", "minecraft:stick",
-                            "minecraft:lever"));
-                }
-                return changed;
-            });
+            stage.access(base, access -> access.withPlayers(Set.of(stage.bob.getUUID())));
         }
     }
 
@@ -228,18 +242,14 @@ public class CommandTests {
             stage.reset();
             base = stage.personal(stage.alice, "base", X, Y, Z, 10, 16, 16);
             stage.more(base, "p2", X + 40, Y, Z, 20, 18, 16);
-            // in a chunk that is loaded for entities too
-            BlockPos here = helper.absolutePos(BlockPos.ZERO).above();
-            stage.alice.setPos(here.getX(), here.getY(), here.getZ());
             stage.alice.getInventory().items.replaceAll(empty -> new ItemStack(Items.DIRT, 64));
-            stage.run(stage.alice, "cml parcel demolish base p1");
-            stage.check("one parcel of two", Stage.parcels() == 1 && Stage.exists(base));
-            stage.run(stage.alice, "cml estate demolish base");
+            Estate two = base;
             stage.checkEquals("with a full inventory, the deeds are dropped", 2,
-                    stage.itemsOnTheGround(here));
-            stage.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-                    new net.minecraft.world.phys.AABB(here).inflate(6))
-                    .forEach(net.minecraft.world.entity.Entity::discard);
+                    Stage.entitiesFrom(ItemEntity.class, () -> {
+                        stage.run(stage.alice, "cml parcel demolish base p1");
+                        stage.check("one parcel of two", Stage.parcels() == 1 && Stage.exists(two));
+                        stage.run(stage.alice, "cml estate demolish base");
+                    }));
         });
     }
 
@@ -348,18 +358,17 @@ public class CommandTests {
             stage.run(stage.alice, "cml estate rename other \"my home\"");
             stage.check("one that is taken", stage.heard("already in use"));
 
-            String list = "cml estate whitelist blocks ";
-            stage.run(stage.alice, list + "add \"My Home\" minecraft:lever");
-            stage.checkEquals("added", Set.of("minecraft:lever"), Stage.now(base).access().list(AccessList.BLOCKS));
-            stage.run(stage.alice, list + "add \"My Home\" minecraft:levre");
-            stage.check("a typo", stage.heard("There is no minecraft:levre"));
-            stage.run(stage.alice, list + "remove \"My Home\" minecraft:stone");
+            String list = "cml estate whitelist friends ";
+            stage.joinServer(stage.bob);
+            stage.run(stage.alice, list + "add \"My Home\" bob");
+            stage.checkEquals("added", Set.of(stage.bob.getUUID()), Stage.now(base).access().players());
+            stage.run(stage.alice, list + "remove \"My Home\" carol");
             stage.check("not listed", stage.heard("not on the list"));
             stage.run(stage.alice, list + "clear \"My Home\"");
             stage.check("clearing asks first", stage.heard("remove all 1 entries")
-                    && !Stage.now(base).access().list(AccessList.BLOCKS).isEmpty());
+                    && !Stage.now(base).access().players().isEmpty());
             stage.run(stage.alice, list + "clear \"My Home\" confirm");
-            stage.check("cleared", Stage.now(base).access().list(AccessList.BLOCKS).isEmpty());
+            stage.check("cleared", Stage.now(base).access().players().isEmpty());
             stage.run(stage.alice, "cml estate whitelist auto \"My Home\" true");
             stage.checkEquals("everyone is a friend", true,
                     Stage.now(base).access().flag(EstateFlag.AUTO_WHITELIST).orElse(false));
@@ -401,7 +410,7 @@ public class CommandTests {
             }
             Estate base = stage.personal(stage.alice, "base", X, Y, Z, 16, 16, 16);
             Claims.service().editAccess(Actor.player(stage.bob.getUUID()), base.id(), access -> AccessPolicy.NONE);
-            stage.checkEquals("others cannot edit an estate", AccessPolicy.DEFAULT, Stage.now(base).access());
+            stage.checkEquals("others cannot edit an estate", AccessPolicy.startingFor(EstateType.PERSONAL), Stage.now(base).access());
         });
     }
 }

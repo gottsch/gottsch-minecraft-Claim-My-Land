@@ -18,20 +18,12 @@
  */
 package mod.gottsch.neo.claimmyland.server;
 
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
-import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
 import mod.gottsch.neo.claimmyland.core.claim.EstateFlag;
 import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.Holding;
 import mod.gottsch.neo.claimmyland.core.config.Config;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -77,7 +69,7 @@ public final class Protection {
             this.setting = setting;
         }
 
-        private boolean isProtectedAgainst() {
+        boolean isProtectedAgainst() {
             return setting.apply(Config.SERVER.protection).get();
         }
     }
@@ -111,8 +103,8 @@ public final class Protection {
         Estate estate = holding.get().estate();
         return mayBuild(estate, player.getUUID()) || switch (action) {
             // an allowed item opens nothing, or a book would open every chest
-            case USE_BLOCK -> state != null && isListed(estate.access(), state);
-            case USE_ITEM -> isListed(estate.access(), held);
+            case USE_BLOCK -> state != null && VisitorAccess.mayUse(estate, player, level, pos, state);
+            case USE_ITEM -> VisitorAccess.isHarmless(held) || VisitorAccess.mayUse(estate, player, held);
             // a nation is open to travellers, unless its owner says otherwise
             case ENDER_PEARL -> estate.access().flag(EstateFlag.ALLOW_TELEPORT_IN)
                     .orElse(estate.type() == EstateType.NATION);
@@ -120,40 +112,16 @@ public final class Protection {
         };
     }
 
-    /** Whether the owner lets everyone use an item here. That says nothing about the block it is used on. */
-    public static boolean isAllowedItem(Level level, BlockPos pos, ItemStack held) {
-        return at(level, pos).filter(holding -> !isListed(holding.estate().access(), held)).isEmpty();
+    /** Whether visitors like this one may use an item here. That says nothing about the block it is used on. */
+    public static boolean isAllowedItem(Player player, Level level, BlockPos pos, ItemStack held) {
+        return at(level, pos).map(Holding::estate)
+                .filter(estate -> !VisitorAccess.isHarmless(held) && !VisitorAccess.mayUse(estate, player, held))
+                .isEmpty();
     }
 
     /** The owner and the friends on the whitelist. Land without an owner is a park, and only ops build there. */
     public static boolean mayBuild(Estate estate, UUID playerId) {
         return playerId.equals(estate.ownerId()) || estate.access().players().contains(playerId);
-    }
-
-    private static boolean isListed(AccessPolicy access, BlockState state) {
-        return isListed(access, state.getBlockHolder(), Registries.BLOCK, AccessList.BLOCK_TAGS, AccessList.BLOCKS);
-    }
-
-    private static boolean isListed(AccessPolicy access, ItemStack held) {
-        return !held.isEmpty()
-                && isListed(access, held.getItemHolder(), Registries.ITEM, AccessList.ITEM_TAGS, AccessList.ITEMS);
-    }
-
-    private static <T> boolean isListed(AccessPolicy access, Holder<T> holder, ResourceKey<Registry<T>> registry,
-                                        AccessList tags, AccessList names) {
-        for (String name : access.list(names)) {
-            ResourceLocation id = ResourceLocation.tryParse(name);
-            if (id != null && holder.is(id)) {
-                return true;
-            }
-        }
-        for (String name : access.list(tags)) {
-            ResourceLocation id = ResourceLocation.tryParse(name);
-            if (id != null && holder.is(TagKey.create(registry, id))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     // ------------------------------------------------------------------ what the world does
@@ -163,21 +131,17 @@ public final class Protection {
         return at(level, pos).isEmpty() || !action.isProtectedAgainst();
     }
 
-    /** Whether a piston may move a block. It may within an estate, and between estates of one owner. */
-    public static boolean allowsPiston(Level level, BlockPos piston, BlockPos moved) {
-        Optional<Holding> target = at(level, moved);
-        if (target.isEmpty() || !Action.PISTON.isProtectedAgainst()) {
-            return true;
-        }
-        Estate estate = target.get().estate();
-        return at(level, piston).map(Holding::estate)
-                .filter(own -> own.id().equals(estate.id())
-                        || own.ownerId() != null && own.ownerId().equals(estate.ownerId()))
-                .isPresent();
+    /**
+     * Whether fire may burn a block, or spread to it. No event asks this, so FireBlockMixin does. An owner's
+     * own fire does not spread either, unless they want it to.
+     */
+    public static boolean allowsFire(Level level, BlockPos pos) {
+        return !Config.SERVER.protection.preventFireSpread.get() || at(level, pos)
+                .filter(holding -> holding.estate().access().flag(EstateFlag.PREVENT_FIRE_SPREAD).orElse(true))
+                .isEmpty();
     }
 
     public static boolean allowsSpawn(EntityType<?> type, Level level, BlockPos pos) {
-        return at(level, pos).map(holding -> isListed(holding.estate().access(), type.builtInRegistryHolder(),
-                Registries.ENTITY_TYPE, AccessList.ENTITY_SPAWN_TAGS, AccessList.ENTITY_SPAWNS)).orElse(true);
+        return at(level, pos).map(holding -> VisitorAccess.maySpawn(holding.estate(), type)).orElse(true);
     }
 }

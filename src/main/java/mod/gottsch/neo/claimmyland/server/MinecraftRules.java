@@ -18,6 +18,7 @@
  */
 package mod.gottsch.neo.claimmyland.server;
 
+import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRules;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimSettings;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimSettings.HeightRange;
@@ -94,6 +95,11 @@ final class MinecraftRules implements ServerRules {
         StructureIntersectionChecker.CheckResult found = StructureIntersectionChecker.check(level, parcel.footprint(),
                 StructurePolicyFactory.getPolicy());
         return found.isDenied() ? Ground.STRUCTURE : found.hasWarnings() ? Ground.WARNING : Ground.FREE;
+    }
+
+    @Override
+    public AccessPolicy startingAccess(EstateType type) {
+        return AccessPolicy.startingWith(type, Config.SERVER.visitorAccess.starting.get(type).get());
     }
 
     @Override

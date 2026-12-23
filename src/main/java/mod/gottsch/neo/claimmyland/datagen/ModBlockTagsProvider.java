@@ -21,6 +21,7 @@ package mod.gottsch.neo.claimmyland.datagen;
 
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.block.ModBlocks;
+import mod.gottsch.neo.claimmyland.core.claim.AccessGroup;
 import mod.gottsch.neo.claimmyland.core.tags.ModTags;
 import net.minecraft.core.HolderLookup.Provider;
 import net.minecraft.data.PackOutput;
@@ -64,12 +65,6 @@ public class ModBlockTagsProvider extends BlockTagsProvider {
                 );
 
         // custom tags
-        tag(ModTags.Blocks.FIRE_BLOCKS)
-                .add(
-                        Blocks.FIRE,
-                        Blocks.SOUL_FIRE
-                );
-
         tag(ModTags.Blocks.DOOR_GATE_WHITELIST)
                 .addTags(
                         BlockTags.WOODEN_DOORS,
@@ -142,7 +137,31 @@ public class ModBlockTagsProvider extends BlockTagsProvider {
 //                .addOptional(ModUtil.getName(TreasureBlocks.BARREL_CHEST.get()))
 //                .addOptional(ModUtil.getName(TreasureBlocks.VANILLA_CHEST.get()));
 
+        // what the class of a block does not tell, see AccessGroups
+        tag(ModTags.Blocks.access(AccessGroup.OTHER))
+                .add(
+                        // both hold items, but nobody thinks of them as storage
+                        Blocks.JUKEBOX,
+                        Blocks.COMPOSTER
+                );
+
+        String MIC = "manyideas_core";
+        tag(ModTags.Blocks.access(AccessGroup.CRAFTING))
+                .addOptional(ResourceLocation.fromNamespaceAndPath(MIC, "dye_crafting_table"))
+                .addOptional(ResourceLocation.fromNamespaceAndPath(MIC, "mortar"))
+                .addOptional(ResourceLocation.fromNamespaceAndPath(MIC, "table_saw_stone"))
+                .addOptional(ResourceLocation.fromNamespaceAndPath(MIC, "table_saw_iron"))
+                .addOptional(ResourceLocation.fromNamespaceAndPath(MIC, "table_saw_diamond"));
+
         String LV = "legacyvault";
+        tag(ModTags.Blocks.access(AccessGroup.STORAGE))
+                .addOptional(ResourceLocation.fromNamespaceAndPath(LV, "community_vault"));
+        tag(ModTags.Blocks.access(AccessGroup.SEATS))
+                .addOptionalTag(ResourceLocation.fromNamespaceAndPath("mcwfurnitures", "chair"))
+                .addOptionalTag(ResourceLocation.fromNamespaceAndPath("mcwfurnitures", "modern_chair"))
+                .addOptionalTag(ResourceLocation.fromNamespaceAndPath("mcwfurnitures", "stool_chair"))
+                .addOptionalTag(ResourceLocation.fromNamespaceAndPath("mcwfurnitures", "striped_chair"));
+
         tag(ModTags.Blocks.LEGACY_VAULT_WHITELIST)
                 .addOptional(ResourceLocation.fromNamespaceAndPath(LV, "community_vault"));
 

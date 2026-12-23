@@ -119,31 +119,6 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("estate.blacklist.list"), "Blacklist for nation estate ");
         add(LangUtil.chat("estate.blacklist.unable_to_locate"), "A nation with that name does not exist.");
 
-        add(LangUtil.chat("estate.block_tag.add.success"), "A block tag was added to the block tag whitelist.");
-        add(LangUtil.chat("estate.block_tag.add.failure"), "Unable to add block tag to the block tag whitelist.");
-        add(LangUtil.chat("estate.block_tag.remove.success"), "A block tag was removed from the block tag whitelist.");
-        add(LangUtil.chat("estate.block_tag.remove.failure"), "Unable to remove block tag from the block tag whitelist.");
-
-        add(LangUtil.chat("estate.block.add.success"), "A block was added to the block whitelist.");
-        add(LangUtil.chat("estate.block.add.failure"), "Unable to add block to the block whitelist.");
-        add(LangUtil.chat("estate.block.remove.success"), "A block was removed from the block whitelist.");
-        add(LangUtil.chat("estate.block.remove.failure"), "Unable to remove block from the block whitelist.");
-
-        add(LangUtil.chat("estate.item_tag.add.success"), "An item tag was added to the item tag whitelist.");
-        add(LangUtil.chat("estate.item_tag.add.failure"), "Unable to add item tag to the item tag whitelist.");
-        add(LangUtil.chat("estate.item_tag.remove.success"), "An item tag was removed from the item tag whitelist.");
-        add(LangUtil.chat("estate.item_tag.remove.failure"), "Unable to remove item tag from the item tag whitelist.");
-
-        add(LangUtil.chat("estate.item.add.success"), "A item was added to the item whitelist.");
-        add(LangUtil.chat("estate.item.add.failure"), "Unable to add item to the item whitelist.");
-        add(LangUtil.chat("estate.item.remove.success"), "A item was removed from the item whitelist.");
-        add(LangUtil.chat("estate.item.remove.failure"), "Unable to remove item from the item whitelist.");
-
-        add(LangUtil.chat("estate.block_tag.list"), "Block Tag Whitelist for estate ");
-        add(LangUtil.chat("estate.block.list"), "Block Whitelist for estate ");
-        add(LangUtil.chat("estate.item_tag.list"), "Item Tag Whitelist for estate ");
-        add(LangUtil.chat("estate.item.list"), "Item Whitelist for estate ");
-
         add(LangUtil.chat("estate.nation.not_owner"), "You are not the owner of the nation.");
 
         add(LangUtil.chat("estate.prevent_fire_spread.success"), "The prevent fire spread setting was updated.");
@@ -159,18 +134,6 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("estate.whitelist.clear.no_change.body"), "The whitelist for estate '%s' is already empty.");
         add(LangUtil.chat("estate.friends.clear.success"), "Friends whitelist cleared.");
         add(LangUtil.chat("estate.friends.clear.success.body"), "All friends removed from whitelist for estate '%s'.");
-        add(LangUtil.chat("estate.block.clear.success"), "Block whitelist cleared.");
-        add(LangUtil.chat("estate.block.clear.success.body"), "All blocks removed from whitelist for estate '%s'.");
-        add(LangUtil.chat("estate.block_tag.clear.success"), "Block tag whitelist cleared.");
-        add(LangUtil.chat("estate.block_tag.clear.success.body"), "All block tags removed from whitelist for estate '%s'.");
-        add(LangUtil.chat("estate.item.clear.success"), "Item whitelist cleared.");
-        add(LangUtil.chat("estate.item.clear.success.body"), "All items removed from whitelist for estate '%s'.");
-        add(LangUtil.chat("estate.item_tag.clear.success"), "Item tag whitelist cleared.");
-        add(LangUtil.chat("estate.item_tag.clear.success.body"), "All item tags removed from whitelist for estate '%s'.");
-        add(LangUtil.chat("estate.entity.clear.success"), "Entity spawn whitelist cleared.");
-        add(LangUtil.chat("estate.entity.clear.success.body"), "All entity types removed from whitelist for estate '%s'.");
-        add(LangUtil.chat("estate.entity_tag.clear.success"), "Entity spawn tag whitelist cleared.");
-        add(LangUtil.chat("estate.entity_tag.clear.success.body"), "All entity spawn tags removed from whitelist for estate '%s'.");
 
         // parcels
         add(LangUtil.chat("parcel.block_protected"),"Block is protected.");
@@ -185,13 +148,11 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("parcel.relinquish.disallowed.failure"), "This parcel can not be relinquished:");
         add(LangUtil.chat("parcel.relinquish.disallowed.reasons"), "Not a citizen parcel.~Parcel already relinquished.");
 
-
         add(LangUtil.chat("parcel.add.success"), "The parcel has been added.");
         add(LangUtil.chat("parcel.add.failure"), "Unable to add the parcel.");
         add(LangUtil.chat("parcel.add.failure_too_small"), "Unable to add the parcel. The dimension(s) are too small (< 2).");
         add(LangUtil.chat("parcel.add.structure_warning"), "Claim registered — warning: parcel overlaps a shared vanilla structure.");
         add(LangUtil.chat("parcel.add.structure_denied"), "Claim denied — parcel overlaps a protected vanilla structure.");
-
 
         add(LangUtil.chat("parcel.demolish.success"), "The parcel has been demolished.");
         add(LangUtil.chat("parcel.demolish.failure"), "Unable to demolish the parcel.");
@@ -210,37 +171,6 @@ public class LanguageGen extends LanguageProvider {
 
         add(LangUtil.chat("parcel.transfer.success"), "The parcel has been transferred.");
         add(LangUtil.chat("parcel.transfer.failure"), "Unable to transfer the parcel.");
-
-        add(LangUtil.chat("parcel.whitelist.add.success"), "Friend was added to the whitelist.");
-        add(LangUtil.chat("parcel.whitelist.add.failure"), "Unable to add friend to the whitelist.");
-        add(LangUtil.chat("parcel.whitelist.remove.success"), "Friend was removed from the whitelist.");
-        add(LangUtil.chat("parcel.whitelist.remove.failure"), "Unable to remove friend from the whitelist.");
-        add(LangUtil.chat("parcel.whitelist.list"), "Friends Whitelist for parcel ");
-
-        add(LangUtil.chat("parcel.block_tag.add.success"), "A block tag was added to the block tag whitelist.");
-        add(LangUtil.chat("parcel.block_tag.add.failure"), "Unable to add block tag to the block tag whitelist.");
-        add(LangUtil.chat("parcel.block_tag.remove.success"), "A block tag was removed from the block tag whitelist.");
-        add(LangUtil.chat("parcel.block_tag.remove.failure"), "Unable to remove block tag from the block tag whitelist.");
-
-        add(LangUtil.chat("parcel.block.add.success"), "A block was added to the block whitelist.");
-        add(LangUtil.chat("parcel.block.add.failure"), "Unable to add block to the block whitelist.");
-        add(LangUtil.chat("parcel.block.remove.success"), "A block was removed from the block whitelist.");
-        add(LangUtil.chat("parcel.block.remove.failure"), "Unable to remove block from the block whitelist.");
-
-        add(LangUtil.chat("parcel.item_tag.add.success"), "An item tag was added to the item tag whitelist.");
-        add(LangUtil.chat("parcel.item_tag.add.failure"), "Unable to add item tag to the item tag whitelist.");
-        add(LangUtil.chat("parcel.item_tag.remove.success"), "An item tag was removed from the item tag whitelist.");
-        add(LangUtil.chat("parcel.item_tag.remove.failure"), "Unable to remove item tag from the item tag whitelist.");
-
-        add(LangUtil.chat("parcel.item.add.success"), "A item was added to the item whitelist.");
-        add(LangUtil.chat("parcel.item.add.failure"), "Unable to add item to the item whitelist.");
-        add(LangUtil.chat("parcel.item.remove.success"), "A item was removed from the item whitelist.");
-        add(LangUtil.chat("parcel.item.remove.failure"), "Unable to remove item from the item whitelist.");
-
-        add(LangUtil.chat("parcel.block_tag.list"), "Block Tag Whitelist for parcel ");
-        add(LangUtil.chat("parcel.block.list"), "Block Whitelist for parcel ");
-        add(LangUtil.chat("parcel.item_tag.list"), "Item Tag Whitelist for parcel ");
-        add(LangUtil.chat("parcel.item.list"), "Item Whitelist for parcel ");
 
         add(LangUtil.chat("parcel.citizen.nationId_required"), "A nation name is required to add a citizen parcel.");
         add(LangUtil.chat("parcel.nation.nationName_already_exists"), "A nation with that name already exists.");
@@ -321,15 +251,8 @@ public class LanguageGen extends LanguageProvider {
 
         add(LangUtil.chat("estate.player.whitelist"), "Player Whitelist: ");
         add(LangUtil.chat("estate.player.blacklist"), "Blacklisted Players: ");
-        add(LangUtil.chat("estate.block.whitelist"), "Block Whitelist: ");
-        add(LangUtil.chat("estate.block_tag.whitelist"), "Block Tag Whitelist: ");
-        add(LangUtil.chat("estate.item.whitelist"), "Item Whitelist: ");
-        add(LangUtil.chat("estate.item_tag.whitelist"), "Item Tag Whitelist: ");
-        add(LangUtil.chat("estate.entity_spawn.whitelist"), "Entity Spawn Whitelist: ");
-        add(LangUtil.chat("estate.entity_spawn_tag.whitelist"), "Entity Spawn Tag Whitelist: ");
 
         add(LangUtil.chat("estate.tenants"), "Tenant Estates:");
-
 
         add(LangUtil.chat("backup.success"),"Backup saved:");
         add(LangUtil.chat("backup.failure"), "Backup failed. Check server logs for details.");
@@ -364,6 +287,8 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("claim.refused.only_parcel"), "It is the only parcel of its estate.");
         add(LangUtil.chat("claim.refused.not_a_citizen"), "Only citizen estates and parcels can be relinquished.");
         add(LangUtil.chat("claim.refused.not_a_nation"), "It is not a nation.");
+        add(LangUtil.chat("claim.refused.no_citizens_here"), "Citizens can only be chosen for blocks and items on the land of a nation or a zone.");
+        add(LangUtil.chat("claim.refused.not_on_the_land"), "The block is not on the land of this estate.");
 
         // what is wrong with the land, see Reason. %s = the estates in the way
         add(LangUtil.chat("claim.problem.not_in_nation"), "It must be inside a Nation.");
@@ -387,17 +312,39 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("claim.problem.too_close"), "It is too close to %s.");
         add(LangUtil.chat("claim.problem.land_in_use"), "%s still needs this land. Remove it first.");
 
-        // access lists
+        // what visitors may use
+        add(LangUtil.chat("estate.access.title"), "VISITORS - %s");
+        add(LangUtil.chat("estate.access.friends"), "The owner and friends may use everything. For all others:");
+        add(LangUtil.chat("estate.access.kind.block"), "Blocks they may use");
+        add(LangUtil.chat("estate.access.kind.item"), "Items they may use here");
+        add(LangUtil.chat("estate.access.kind.creature"), "Creatures that may spawn");
+        add(LangUtil.chat("estate.access.group.doors"), "Doors and gates");
+        add(LangUtil.chat("estate.access.group.buttons"), "Buttons and levers");
+        add(LangUtil.chat("estate.access.group.storage"), "Chests and storage");
+        add(LangUtil.chat("estate.access.group.crafting"), "Crafting stations");
+        add(LangUtil.chat("estate.access.group.seats"), "Beds and seats");
+        add(LangUtil.chat("estate.access.group.other"), "Everything else");
+        add(LangUtil.chat("estate.access.group.vehicles"), "Boats and minecarts");
+        add(LangUtil.chat("estate.access.group.animals"), "Animals");
+        add(LangUtil.chat("estate.access.group.villagers"), "Villagers and golems");
+        add(LangUtil.chat("estate.access.group.monsters"), "Monsters");
+        add(LangUtil.chat("estate.access.nobody"), "Nobody");
+        add(LangUtil.chat("estate.access.citizens"), "Citizens");
+        add(LangUtil.chat("estate.access.everyone"), "Everyone");
+        add(LangUtil.chat("estate.access.set"), "Set %s to %s");
+        add(LangUtil.chat("estate.access.exceptions"), "Exceptions (%s)");
+        add(LangUtil.chat("estate.access.remove_exception"), "Remove this exception");
+        add(LangUtil.chat("estate.access.block_at"), "%s at %s");
+        add(LangUtil.chat("estate.access.success"), "Visitor access updated.");
+        add(LangUtil.chat("estate.access.success.body"), "%s: %s is now set to %s.");
+        add(LangUtil.chat("estate.access.reset.body"), "%s: %s no longer has an exception.");
+        add(LangUtil.chat("estate.access.failure"), "Unable to change visitor access.");
+        add(LangUtil.chat("estate.access.no_block"), "There is no block there.");
+        add(LangUtil.chat("estate.access.no_exception"), "There is no exception for %s.");
+
+        // lists of players, and the access type
         add(LangUtil.chat("estate.whitelist.unknown_id"), "There is no %s.");
         add(LangUtil.chat("estate.whitelist.not_listed"), "%s is not on the list.");
-        add(LangUtil.chat("estate.entity.add.success"), "An entity was added to the entity spawn whitelist.");
-        add(LangUtil.chat("estate.entity.add.failure"), "Unable to add entity to the entity spawn whitelist.");
-        add(LangUtil.chat("estate.entity.remove.success"), "An entity was removed from the entity spawn whitelist.");
-        add(LangUtil.chat("estate.entity.remove.failure"), "Unable to remove entity from the entity spawn whitelist.");
-        add(LangUtil.chat("estate.entity_tag.add.success"), "An entity tag was added to the entity spawn tag whitelist.");
-        add(LangUtil.chat("estate.entity_tag.add.failure"), "Unable to add entity tag to the entity spawn tag whitelist.");
-        add(LangUtil.chat("estate.entity_tag.remove.success"), "An entity tag was removed from the entity spawn tag whitelist.");
-        add(LangUtil.chat("estate.entity_tag.remove.failure"), "Unable to remove entity tag from the entity spawn tag whitelist.");
         add(LangUtil.chat("estate.access_type.success"), "The access type was updated.");
         add(LangUtil.chat("estate.access_type.failure"), "Unable to update the access type.");
         add(LangUtil.chat("estate.access_type.unknown"), "The access type is either OPEN or CLOSED.");

@@ -18,8 +18,11 @@
  */
 package mod.gottsch.neo.claimmyland.server.service;
 
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
+import mod.gottsch.neo.claimmyland.core.claim.AccessGroup;
+import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
+import mod.gottsch.neo.claimmyland.core.claim.BlockException;
+import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest.Tool;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRules;
@@ -32,6 +35,7 @@ import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.claim.Reason;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -170,7 +174,9 @@ class EstateServiceTest implements ServerRules {
         assertEquals(ANN, home.ownerId());
         assertEquals("Ann-estate-1", home.name());
         assertEquals("Ann-parcel-1", home.parcels().get(0).name());
-        assertEquals(Set.of("claimmyland:entity_spawn_whitelist"), home.access().list(AccessList.ENTITY_SPAWN_TAGS));
+        assertEquals(AccessPolicy.startingFor(EstateType.PERSONAL), home.access());
+        assertEquals(Visitors.EVERYONE, home.access().group(AccessGroup.ANIMALS));
+        assertEquals(Visitors.NOBODY, home.access().group(AccessGroup.MONSTERS));
         assertEquals(1, home.revision());
     }
 
@@ -197,15 +203,22 @@ class EstateServiceTest implements ServerRules {
     void whatAMarkerMakesStartsWithTheListsOfTheNation() {
         Estate nation = claim(GAR, Tool.NATION_DEED, null, box(0, 0, 100, 100));
         ok(service.editAccess(Actor.player(GAR), nation.id(), a -> a.withPlayers(Set.of(BOB))
-                .withList(AccessList.BLOCK_TAGS, Set.of("minecraft:doors"))
+                .withGroup(AccessGroup.DOORS, Visitors.EVERYONE).withGroup(AccessGroup.STORAGE, Visitors.CITIZENS)
+                .withException(AccessKind.BLOCK, "a:b", Visitors.CITIZENS)
+                .withBlock(new BlockSpot(OVERWORLD, 1, 1, 1), new BlockException("a:b", AccessGroup.OTHER,
+                        Visitors.NOBODY))
                 .withBlacklist(Set.of(ANN)).withNationAccess(NationAccess.OPEN)));
         Estate zone = claim(GAR, Tool.ZONE_MARKER, null, box(10, 10, 60, 60));
-        AccessPolicy copied = AccessPolicy.DEFAULT.withPlayers(Set.of(BOB))
-                .withList(AccessList.BLOCK_TAGS, Set.of("minecraft:doors"));
-        assertEquals(copied, zone.access(), "not the blacklist, and not whether the nation is open");
-        assertEquals(copied, claim(GAR, Tool.CITIZEN_MARKER, null, box(12, 12, 10, 10)).access());
+        AccessPolicy copied = AccessPolicy.startingFor(EstateType.NATION).withPlayers(Set.of(BOB))
+                .withGroup(AccessGroup.DOORS, Visitors.EVERYONE).withGroup(AccessGroup.STORAGE, Visitors.CITIZENS)
+                .withException(AccessKind.BLOCK, "a:b", Visitors.CITIZENS);
+        assertEquals(copied, zone.access(), "not the blacklist, single blocks, or whether the nation is open");
+        // on a citizen's own land, the others are no more than visitors
+        assertEquals(copied.withGroup(AccessGroup.STORAGE, Visitors.NOBODY)
+                        .withException(AccessKind.BLOCK, "a:b", Visitors.NOBODY),
+                claim(GAR, Tool.CITIZEN_MARKER, null, box(12, 12, 10, 10)).access());
         // what a player claims with a deed is theirs alone
-        assertEquals(AccessPolicy.DEFAULT, claim(new UUID(0, 9), Tool.CITIZEN_DEED, nation,
+        assertEquals(AccessPolicy.startingFor(EstateType.CITIZEN), claim(new UUID(0, 9), Tool.CITIZEN_DEED, nation,
                 box(40, 40, 10, 10)).access());
         // and the lists are changed apart from then on
         ok(service.editAccess(Actor.player(GAR), zone.id(), a -> a.withPlayers(Set.of())));
@@ -279,7 +292,7 @@ class EstateServiceTest implements ServerRules {
         refuses(Refusal.NOT_OWNER, service.relinquish(Actor.player(BOB), home.id()));
         Estate left = ok(service.relinquish(Actor.player(ANN), home.id()));
         assertTrue(left.relinquished());
-        assertEquals(AccessPolicy.DEFAULT, left.access(), "friends must not keep access");
+        assertEquals(AccessPolicy.startingFor(EstateType.CITIZEN), left.access(), "friends must not keep access");
 
         refuses(Reason.DEED_TOO_SMALL, service.reclaim(left.id(), request(BOB, Tool.PERSONAL_DEED, null, box(0, 0, 9, 10))));
         ClaimRequest deed = request(BOB, Tool.PERSONAL_DEED, null, box(0, 0, 20, 20));
@@ -434,7 +447,7 @@ class EstateServiceTest implements ServerRules {
         assertEquals(nation.id(), now.id());
         assertEquals("Gar", now.name());
         assertEquals(ANN, now.ownerId());
-        assertEquals(AccessPolicy.DEFAULT.withNationAccess(NationAccess.OPEN), now.access());
+        assertEquals(AccessPolicy.startingFor(EstateType.NATION).withNationAccess(NationAccess.OPEN), now.access());
         assertEquals(ANN, now(zone).ownerId());
         assertEquals(BOB, now(citizen).ownerId());
         refuses(Refusal.NOT_OWNER, service.transfer(Actor.player(GAR), nation.id(), GAR));
@@ -495,6 +508,44 @@ class EstateServiceTest implements ServerRules {
         assertEquals(ANN, split.ownerId());
         assertEquals(1, now(a).parcels().size());
         assertNotEquals(now(a).name(), split.name());
+    }
+
+    @Test
+    void anExceptionForABlockStaysWithItsLand() {
+        BlockException shut = new BlockException("a:door", AccessGroup.DOORS, Visitors.NOBODY);
+        BlockSpot first = new BlockSpot(OVERWORLD, 3, 5, 3);
+        BlockSpot second = new BlockSpot(OVERWORLD, 13, 5, 3);
+        Estate a = claim(ANN, Tool.PERSONAL_DEED, null, box(0, 0, 10, 10));
+        Estate b = claim(ANN, Tool.PERSONAL_DEED, null, box(10, 0, 10, 10));
+        refuses(Refusal.NOT_ON_THE_LAND, service.editAccess(Actor.player(ANN), a.id(), p -> p.withBlock(second, shut)));
+        ok(service.editAccess(Actor.player(ANN), a.id(), p -> p.withBlock(first, shut)));
+        ok(service.editAccess(Actor.player(ANN), b.id(), p -> p.withBlock(second, shut)));
+        Estate joined = ok(service.join(Actor.player(ANN), a.id(), b.id()));
+        assertEquals(Set.of(first, second), joined.access().blocks().keySet());
+        Estate split = ok(service.split(Actor.player(ANN), b.parcels().get(0).id()));
+        assertEquals(Set.of(second), split.access().blocks().keySet());
+        assertEquals(Set.of(first), now(a).access().blocks().keySet());
+    }
+
+    @Test
+    void onlyNationsAndZonesHaveCitizensToChoose() {
+        Estate home = claim(ANN, Tool.PERSONAL_DEED, null, box(300, 0, 10, 10));
+        Estate nation = openNation();
+        Estate zone = claim(GAR, Tool.ZONE_MARKER, null, box(10, 10, 40, 40));
+        Estate citizen = claim(BOB, Tool.PERSONAL_DEED, null, box(12, 12, 10, 10));
+        for (Estate estate : List.of(home, citizen)) {
+            Actor owner = Actor.player(estate.ownerId());
+            refuses(Refusal.NO_CITIZENS_HERE, service.editAccess(owner, estate.id(),
+                    p -> p.withGroup(AccessGroup.DOORS, Visitors.CITIZENS)));
+            refuses(Refusal.NO_CITIZENS_HERE, service.editAccess(owner, estate.id(),
+                    p -> p.withException(AccessKind.ITEM, "a:b", Visitors.CITIZENS)));
+        }
+        for (Estate estate : List.of(nation, zone)) {
+            ok(service.editAccess(Actor.player(GAR), estate.id(),
+                    p -> p.withGroup(AccessGroup.DOORS, Visitors.CITIZENS)));
+            refuses(Refusal.NO_CITIZENS_HERE, service.editAccess(Actor.player(GAR), estate.id(),
+                    p -> p.withGroup(AccessGroup.ANIMALS, Visitors.CITIZENS)));
+        }
     }
 
     // ------------------------------------------------------------------ land and access

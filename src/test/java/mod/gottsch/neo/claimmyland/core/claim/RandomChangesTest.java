@@ -252,7 +252,7 @@ class RandomChangesTest {
                 case "transfer" -> {
                     Estate estate = pick((EstateType) null);
                     yield estate == null || estate.type() == EstateType.PARK ? null
-                            : EstateChange.transfer(store, estate.id(), pick(PLAYERS));
+                            : EstateChange.transfer(store, estate.id(), pick(PLAYERS), AccessPolicy::startingFor);
                 }
                 case "join" -> {
                     Estate into = pick((EstateType) null);

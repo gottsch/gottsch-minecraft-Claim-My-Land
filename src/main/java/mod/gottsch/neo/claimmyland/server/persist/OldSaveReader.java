@@ -21,17 +21,19 @@ package mod.gottsch.neo.claimmyland.server.persist;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
+import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.EstateFlag;
 import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -235,27 +237,32 @@ final class OldSaveReader {
 
     private static AccessPolicy access(Set<UUID> players, Set<UUID> blacklist, Function<String, Set<String>> lists,
                                        Boolean preventFireSpread, Boolean autoWhitelist, String nationAccess) {
-        Map<AccessList, Set<String>> all = new EnumMap<>(AccessList.class);
-        put(all, AccessList.BLOCKS, lists.apply("blockWhitelist"));
-        put(all, AccessList.BLOCK_TAGS, lists.apply("blockTagWhitelist"));
-        put(all, AccessList.ITEMS, lists.apply("itemWhitelist"));
-        put(all, AccessList.ITEM_TAGS, lists.apply("itemTagWhitelist"));
-        put(all, AccessList.ENTITY_SPAWNS, lists.apply("entitySpawnWhitelist"));
+        // what was on a list was open to everyone, and nothing else was. So these become exceptions, not switches
+        Map<AccessKind, Map<String, Visitors>> open = new EnumMap<>(AccessKind.class);
+        open(open, AccessKind.BLOCK, lists.apply("blockWhitelist"), lists.apply("blockTagWhitelist"));
+        open(open, AccessKind.ITEM, lists.apply("itemWhitelist"), lists.apply("itemTagWhitelist"));
         // an estate from before this list existed has the default one. An empty list was emptied on purpose
         Set<String> spawnTags = lists.apply("entitySpawnTagWhitelist");
-        put(all, AccessList.ENTITY_SPAWN_TAGS, spawnTags == null ? DEFAULT_SPAWN_TAGS : spawnTags);
+        open(open, AccessKind.CREATURE, lists.apply("entitySpawnWhitelist"),
+                spawnTags == null ? DEFAULT_SPAWN_TAGS : spawnTags);
         Map<EstateFlag, Boolean> flags = new EnumMap<>(EstateFlag.class);
         flags.put(EstateFlag.PREVENT_FIRE_SPREAD, preventFireSpread == null || preventFireSpread);
         flags.put(EstateFlag.AUTO_WHITELIST, autoWhitelist != null && autoWhitelist);
-        return new AccessPolicy(players, blacklist, all, flags,
+        return new AccessPolicy(players, blacklist, Map.of(), open, Map.of(), flags,
                 nationAccess.equals("OPEN") ? NationAccess.OPEN : NationAccess.CLOSED);
     }
 
     private static final Set<String> DEFAULT_SPAWN_TAGS = Set.of("claimmyland:entity_spawn_whitelist");
 
-    private static void put(Map<AccessList, Set<String>> all, AccessList list, Set<String> ids) {
+    private static void open(Map<AccessKind, Map<String, Visitors>> open, AccessKind kind, Set<String> ids,
+                             Set<String> tags) {
+        Map<String, Visitors> exceptions = new HashMap<>();
         if (ids != null) {
-            all.put(list, ids);
+            ids.forEach(id -> exceptions.put(id, Visitors.EVERYONE));
         }
+        if (tags != null) {
+            tags.forEach(tag -> exceptions.put(AccessPolicy.TAG_PREFIX + tag, Visitors.EVERYONE));
+        }
+        open.put(kind, exceptions);
     }
 }

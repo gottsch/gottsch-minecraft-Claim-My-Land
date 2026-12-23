@@ -18,6 +18,7 @@
  */
 package mod.gottsch.neo.claimmyland.server.service;
 
+import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRules;
 import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
@@ -43,6 +44,11 @@ public interface ServerRules {
     ClaimRules claimRules();
 
     Ground ground(EstateType type, Parcel parcel);
+
+    /** What a new estate starts with. */
+    default AccessPolicy startingAccess(EstateType type) {
+        return AccessPolicy.startingFor(type);
+    }
 
     /** How many estates one player may claim. */
     int estatesPerPlayer();

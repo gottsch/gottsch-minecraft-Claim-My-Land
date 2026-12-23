@@ -18,6 +18,8 @@
 package mod.gottsch.neo.claimmyland.core.config;
 
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
+import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.util.StructurePolicyFactory;
 import mod.gottsch.neo.gottschcore.config.AbstractConfig;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -27,7 +29,10 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * 
@@ -102,6 +107,7 @@ public class Config extends AbstractConfig {
 		public General general;
 		public Borders borders;
 		public Protection protection;
+		public VisitorAccess visitorAccess;
 		public Backup backup;
 		public StructureProtection structureProtection;
 		public Dimensions dimensions;
@@ -111,6 +117,7 @@ public class Config extends AbstractConfig {
 			general = new General(builder);
 			borders = new Borders(builder);
 			protection = new Protection(builder);
+			visitorAccess = new VisitorAccess(builder);
 			backup = new Backup(builder);
 			structureProtection = new StructureProtection(builder);
 			dimensions = new Dimensions(builder);
@@ -414,6 +421,36 @@ public class Config extends AbstractConfig {
 							"Default: false.")
 					.define("enableEnderpearlTeleport", false);
 
+			builder.pop();
+		}
+	}
+
+	/**
+	 * What visitors may do on newly claimed land, until its owner changes it.
+	 *
+	 * @author Mark Gottschling on 12/23/2026
+	 */
+	public static class VisitorAccess {
+		public final Map<EstateType, ModConfigSpec.ConfigValue<List<? extends String>>> starting =
+				new EnumMap<>(EstateType.class);
+
+		VisitorAccess(final ModConfigSpec.Builder builder) {
+			builder.comment(CATEGORY_DIV,
+					" What visitors may use on newly claimed land. Owners can change it for each estate.",
+					" Existing estates are not affected.",
+					" Blocks:    doors, buttons, storage, crafting, seats, other",
+					" Items:     vehicles (boats and minecarts)",
+					" Creatures: animals, villagers, monsters (whether they may spawn)",
+					" Each can be set to everyone, nobody or, in nations and zones, citizens.",
+					" What is not listed is set to nobody. ex. [\"doors=everyone\", \"storage=citizens\"]",
+					CATEGORY_DIV).push("visitorAccess");
+			for (EstateType type : EstateType.values()) {
+				List<String> settings = AccessPolicy.startingFor(type).groups().entrySet().stream()
+						.map(entry -> (entry.getKey() + "=" + entry.getValue()).toLowerCase(Locale.ROOT)).toList();
+				starting.put(type, builder.defineListAllowEmpty(type.name().toLowerCase(Locale.ROOT), settings,
+						() -> "doors=everyone",
+						setting -> setting instanceof String text && AccessPolicy.isSetting(type, text)));
+			}
 			builder.pop();
 		}
 	}

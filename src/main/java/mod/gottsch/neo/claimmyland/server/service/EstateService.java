@@ -133,9 +133,9 @@ public final class EstateService {
             return Outcome.refused(limit.get());
         }
         // a deed belongs to whoever uses it, and what they claim is not for the nation's friends
-        AccessPolicy access = isDeed(request.tool()) ? AccessPolicy.DEFAULT
-                : store.get(placing.nationId()).map(nation -> nation.access().forNewTenant())
-                        .orElse(AccessPolicy.DEFAULT);
+        AccessPolicy access = isDeed(request.tool()) ? server.startingAccess(placing.type())
+                : store.get(placing.nationId()).map(nation -> nation.access().forNewTenant(placing.type()))
+                        .orElseGet(() -> server.startingAccess(placing.type()));
         Estate estate = Estate.create(UUID.randomUUID(), placing.type(), ownerId, "", placing.nationId(),
                 access, List.of(parcel));
         Verdict verdict = server.claimRules().check(store, EstateChange.put(estate));
@@ -172,7 +172,8 @@ public final class EstateService {
         if (!commit) {
             return Outcome.done(estate);
         }
-        List<Estate> put = EstateChange.transfer(store, estateId, deed.playerId()).put().stream()
+        List<Estate> put = EstateChange.transfer(store, estateId, deed.playerId(),
+                        server::startingAccess).put().stream()
                 // demolishing it later gives back the deed that was used now
                 .map(e -> e.withParcels(e.parcels().stream()
                         .map(parcel -> parcel.withBudget(deed.parcel().budget())).toList()))
@@ -337,7 +338,7 @@ public final class EstateService {
     public Outcome transfer(Actor actor, UUID estateId, UUID newOwnerId) {
         return withEstate(actor, estateId, estate -> estate.relinquished()
                 ? Outcome.refused(Refusal.RELINQUISHED)
-                : change(EstateChange.transfer(store, estateId, newOwnerId), estateId));
+                : change(EstateChange.transfer(store, estateId, newOwnerId, server::startingAccess), estateId));
     }
 
     /** Transfers one parcel. If its estate has others, they stay with the old owner. */
@@ -348,7 +349,8 @@ public final class EstateService {
                 return transfer(actor, estate.id(), newOwnerId);
             }
             Estate taken = Estate.create(UUID.randomUUID(), estate.type(), newOwnerId, "", estate.nationId(),
-                    AccessPolicy.DEFAULT.withNationAccess(estate.access().nationAccess()), List.of(holding.parcel()));
+                    server.startingAccess(estate.type()).withNationAccess(estate.access().nationAccess()),
+                    List.of(holding.parcel()));
             return changeWithName(holding, taken);
         });
     }
@@ -416,6 +418,7 @@ public final class EstateService {
         }
         List<Parcel> left = new ArrayList<>(estate.parcels());
         left.removeAll(parcels);
+        AccessPolicy access = server.startingAccess(EstateType.CITIZEN);
         List<Estate> put = new ArrayList<>();
         // the estate itself lives on in what is kept, or in the first parcel if nothing is
         if (!left.isEmpty()) {
@@ -423,9 +426,9 @@ public final class EstateService {
         }
         for (Parcel parcel : parcels) {
             put.add(put.isEmpty()
-                    ? estate.withParcels(List.of(parcel)).withAccess(AccessPolicy.DEFAULT).withRelinquished(true)
+                    ? estate.withParcels(List.of(parcel)).withAccess(access).withRelinquished(true)
                     : Estate.create(UUID.randomUUID(), EstateType.CITIZEN, estate.ownerId(),
-                            server.newEstateName(estate.ownerId()), estate.nationId(), AccessPolicy.DEFAULT,
+                            server.newEstateName(estate.ownerId()), estate.nationId(), access,
                             List.of(parcel)).withRelinquished(true));
         }
         return change(new EstateChange(put, Set.of()), estate.id());
@@ -433,13 +436,19 @@ public final class EstateService {
 
     // ------------------------------------------------------------------ who may do what
 
-    /** Changes whitelists, the blacklist, flags or whether a nation is open. */
+    /** Changes the friends, what visitors may use, the blacklist, flags or whether a nation is open. */
     public Outcome editAccess(Actor actor, UUID estateId, UnaryOperator<AccessPolicy> edit) {
         return withEstate(actor, estateId, estate -> {
             AccessPolicy access = edit.apply(estate.access());
             if (estate.type() != EstateType.NATION && (access.nationAccess() != estate.access().nationAccess()
                     || !access.blacklist().equals(estate.access().blacklist()))) {
                 return Outcome.refused(Refusal.NOT_A_NATION);
+            }
+            if (!access.isFitFor(estate.type())) {
+                return Outcome.refused(Refusal.NO_CITIZENS_HERE);
+            }
+            if (!estate.withAccess(access).access().equals(access)) {
+                return Outcome.refused(Refusal.NOT_ON_THE_LAND);
             }
             // nothing to save or to send around
             return access.equals(estate.access()) ? Outcome.done(estate)

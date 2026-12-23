@@ -56,6 +56,24 @@ public class ModItemTagsProvider extends ItemTagsProvider {
                 );
 
 
+        // these do nothing to the land. Food and drink need no tag
+        tag(ModTags.Items.ACCESS_ALWAYS)
+                .add(
+                        Items.BOOK,
+                        Items.ENCHANTED_BOOK,
+                        Items.WRITABLE_BOOK,
+                        Items.WRITTEN_BOOK,
+                        Items.KNOWLEDGE_BOOK,
+                        Items.MAP,
+                        Items.FILLED_MAP,
+                        Items.COMPASS,
+                        Items.RECOVERY_COMPASS,
+                        Items.CLOCK,
+                        Items.SPYGLASS,
+                        Items.GOAT_HORN,
+                        Items.SHIELD
+                );
+
         // populate integration tags
         String MF = "mageflame";
         tag(ModTags.Items.MAGEFLAME_SCROLLS_WHITELIST)

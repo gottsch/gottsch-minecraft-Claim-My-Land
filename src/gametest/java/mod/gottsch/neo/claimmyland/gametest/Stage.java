@@ -57,24 +57,26 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.util.ObfuscationReflectionHelper;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
@@ -161,7 +163,7 @@ final class Stage {
         try {
             preparation.accept(stage);
         } finally {
-            stage.cleanups.forEach(Runnable::run);
+            stage.cleanUp();
             stage.reset();
         }
     }
@@ -176,7 +178,7 @@ final class Stage {
             LOGGER.error("the test stopped", e);
             stage.failures.add("stopped by " + e);
         } finally {
-            stage.cleanups.forEach(Runnable::run);
+            stage.cleanUp();
             stage.reset();
         }
         LOGGER.info("CLAIMTEST {}: {} checks, {} failed", helper.testInfo.getTestName(), stage.checks,
@@ -186,6 +188,13 @@ final class Stage {
             helper.succeed();
         } else {
             helper.fail(String.join("; ", stage.failures));
+        }
+    }
+
+    /** Newest first, so that what was changed twice ends up as it was before the first time. */
+    private void cleanUp() {
+        for (int i = cleanups.size() - 1; i >= 0; i--) {
+            cleanups.get(i).run();
         }
     }
 
@@ -432,7 +441,26 @@ final class Stage {
         }).sorted().toList();
     }
 
-    int itemsOnTheGround(BlockPos pos) {
-        return level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(6)).size();
+    // ------------------------------------------------------------------ entities
+
+    /**
+     * How many entities of a type would have come into the world. They are kept out of it. Looking for them
+     * afterwards would not do: the game only finds entities in chunks that tick already.
+     */
+    static int entitiesFrom(Class<? extends Entity> type, Runnable action) {
+        AtomicInteger count = new AtomicInteger();
+        Consumer<EntityJoinLevelEvent> listener = event -> {
+            if (type.isInstance(event.getEntity())) {
+                count.incrementAndGet();
+                event.setCanceled(true);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, listener);
+        try {
+            action.run();
+        } finally {
+            NeoForge.EVENT_BUS.unregister(listener);
+        }
+        return count.get();
     }
 }

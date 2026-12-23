@@ -19,8 +19,11 @@
 package mod.gottsch.neo.claimmyland.server.persist;
 
 import com.google.gson.JsonParseException;
-import mod.gottsch.neo.claimmyland.core.claim.AccessList;
+import mod.gottsch.neo.claimmyland.core.claim.AccessGroup;
+import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
+import mod.gottsch.neo.claimmyland.core.claim.BlockException;
+import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
 import mod.gottsch.neo.claimmyland.core.claim.CircleFootprint;
 import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
@@ -29,6 +32,7 @@ import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -70,8 +74,13 @@ class WorldClaimsTest {
     private static WorldClaims full() {
         UUID nationId = UUID.randomUUID();
         AccessPolicy access = new AccessPolicy(Set.of(UUID.randomUUID(), UUID.randomUUID()), Set.of(UUID.randomUUID()),
-                Map.of(AccessList.BLOCKS, Set.of("minecraft:chest", "minecraft:lever"),
-                        AccessList.ENTITY_SPAWN_TAGS, Set.of("claimmyland:entity_spawn_whitelist")),
+                Map.of(AccessGroup.DOORS, Visitors.EVERYONE, AccessGroup.STORAGE, Visitors.CITIZENS),
+                Map.of(AccessKind.BLOCK, Map.of("minecraft:chest", Visitors.NOBODY, "#c:barrels", Visitors.CITIZENS),
+                        AccessKind.CREATURE, Map.of("minecraft:bat", Visitors.NOBODY)),
+                Map.of(new BlockSpot(OVERWORLD, -90, 70, -1), new BlockException("minecraft:oak_door",
+                                AccessGroup.DOORS, Visitors.NOBODY),
+                        new BlockSpot("minecraft:the_nether", 8, 0, 24), new BlockException("minecraft:barrel",
+                                AccessGroup.STORAGE, Visitors.EVERYONE)),
                 Map.of(EstateFlag.PREVENT_FIRE_SPREAD, false, EstateFlag.AUTO_WHITELIST, true), NationAccess.OPEN);
         Estate nation = new Estate(nationId, EstateType.NATION, UUID.randomUUID(), "Nation of Gar", null, access,
                 List.of(new Parcel(UUID.randomUUID(), "West", OVERWORLD, new RectFootprint(-100, -50, 100, 60), -64, 319,
@@ -96,6 +105,14 @@ class WorldClaimsTest {
         WorldClaims loaded = WorldClaims.load(claims.save(new CompoundTag(), null), null);
         assertEquals(byId(claims), byId(loaded));
         assertEquals(List.of(), loaded.store().verify());
+    }
+
+    @Test
+    void theExceptionsAreReallyInTheTest() {
+        // an estate drops what is not on its land, and then the tests above would check less than they seem to
+        Estate nation = full().store().all().stream().filter(estate -> estate.type() == EstateType.NATION)
+                .findFirst().orElseThrow();
+        assertEquals(2, nation.access().blocks().size());
     }
 
     @Test

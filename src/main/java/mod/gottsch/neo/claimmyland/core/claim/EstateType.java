@@ -35,6 +35,11 @@ public enum EstateType {
         return this == ZONE || this == CITIZEN;
     }
 
+    /** Whether the citizens of the nation are more than visitors there. */
+    public boolean hasCitizens() {
+        return this == NATION || this == ZONE;
+    }
+
     /** The deeper type wins where estates lie on top of each other. */
     public int depth() {
         return switch (this) {

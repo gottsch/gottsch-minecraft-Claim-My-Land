@@ -606,7 +606,7 @@ class ClaimRulesTest {
         Estate nation = world.force(estate(EstateType.NATION, ANN, null, box(0, 0, 50, 50), in(NETHER, new RectFootprint(0, 0, 50, 50), 0, 120)));
         Estate zone = world.claim(EstateType.ZONE, ANN, nation, in(NETHER, new RectFootprint(0, 0, 50, 50), 0, 120));
         world.claim(EstateType.CITIZEN, BOB, nation, in(NETHER, new RectFootprint(5, 5, 9, 9), 40, 50));
-        world.change(EstateChange.transfer(store, nation.id(), CAT));
+        world.change(EstateChange.transfer(store, nation.id(), CAT, AccessPolicy::startingFor));
         // a zone that spans both came from 2.x too, and each side lies in one area
         Estate both = world.force(world.now(zone).withParcels(plus(world.now(zone), box(0, 0, 5, 5))));
         world.change(both.withParcels(List.of(both.parcels().get(0), both.parcels().get(1), box(5, 0, 5, 5))));
@@ -624,13 +624,13 @@ class ClaimRulesTest {
         Estate citizen = world.claim(EstateType.CITIZEN, BOB, nation, box(0, 0, 10, 10));
         // CAT has a home right beside a nation that is about to be CAT's: nothing to object to
         world.force(estate(EstateType.PERSONAL, CAT, null, box(101, 0, 10, 10)));
-        world.change(EstateChange.transfer(store, nation.id(), CAT));
+        world.change(EstateChange.transfer(store, nation.id(), CAT, AccessPolicy::startingFor));
         assertEquals(CAT, world.now(nation).ownerId());
         assertEquals(CAT, world.now(zone).ownerId());
         assertEquals(BOB, world.now(citizen).ownerId());
         assertEquals(nation.id(), world.now(citizen).nationId());
         assertEquals("nation", world.now(nation).name());
-        assertEquals(AccessPolicy.DEFAULT.withNationAccess(NationAccess.OPEN), world.now(nation).access());
+        assertEquals(AccessPolicy.startingFor(EstateType.NATION).withNationAccess(NationAccess.OPEN), world.now(nation).access());
     }
 
     @Test
