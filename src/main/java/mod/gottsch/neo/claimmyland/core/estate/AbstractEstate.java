@@ -90,6 +90,21 @@ public abstract class AbstractEstate implements Estate {
         return this;
     }
 
+    @Override
+    public void changeOwner(UUID newOwnerId) {
+        setOwnerId(newOwnerId);
+        getPlayerWhitelist().clear();
+        getBlockWhitelist().clear();
+        getBlockTagWhitelist().clear();
+        getItemWhitelist().clear();
+        getItemTagWhitelist().clear();
+        getEntitySpawnWhitelist().clear();
+        initEntitySpawnTags();
+        setRelinquished(false);
+        setPreventFireSpread(true);
+        setAutoWhitelist(false);
+    }
+
     private void initEntitySpawnTags() {
         entitySpawnTagWhitelist = new HashSet<>();
         // add entity spawn whitelist by default
@@ -150,7 +165,9 @@ public abstract class AbstractEstate implements Estate {
         }
 
         tag.putString(ESTATE_TYPE_KEY, getType().toString());
-        tag.putString(PARCEL_TYPE_KEY, getParcelType().toString());
+        if (getParcelType() != null) {
+            tag.putString(PARCEL_TYPE_KEY, getParcelType().toString());
+        }
 
         tag.putBoolean(RELINQUISHED_KEY, isRelinquished());
 
@@ -382,13 +399,18 @@ public abstract class AbstractEstate implements Estate {
         this.name = name;
     }
 
+    /** each estate must own its sets. a shared set would let one estate change who has access to the other. */
+    private static <T> Set<T> copyOf(Set<T> source) {
+        return source == null ? null : new HashSet<>(source);
+    }
+
     @Override
     public Set<UUID> getPlayerWhitelist() {
         return playerWhitelist == null ? playerWhitelist = new HashSet<>() : playerWhitelist;
     }
     @Override
     public void setPlayerWhitelist(Set<UUID> playerWhitelist) {
-        this.playerWhitelist = playerWhitelist;
+        this.playerWhitelist = copyOf(playerWhitelist);
     }
     @Override
     public Set<String> getBlockWhitelist() {
@@ -396,7 +418,7 @@ public abstract class AbstractEstate implements Estate {
     }
     @Override
     public void setBlockWhitelist(Set<String> blockWhitelist) {
-        this.blockWhitelist = blockWhitelist;
+        this.blockWhitelist = copyOf(blockWhitelist);
     }
     @Override
     public Set<String> getBlockTagWhitelist() {
@@ -404,7 +426,7 @@ public abstract class AbstractEstate implements Estate {
     }
     @Override
     public void setBlockTagWhitelist(Set<String> blockTagWhitelist) {
-        this.blockTagWhitelist = blockTagWhitelist;
+        this.blockTagWhitelist = copyOf(blockTagWhitelist);
     }
     @Override
     public Set<String> getItemWhitelist() {
@@ -412,7 +434,7 @@ public abstract class AbstractEstate implements Estate {
     }
     @Override
     public void setItemWhitelist(Set<String> itemWhitelist) {
-        this.itemWhitelist = itemWhitelist;
+        this.itemWhitelist = copyOf(itemWhitelist);
     }
     @Override
     public Set<String> getItemTagWhitelist() {
@@ -420,7 +442,7 @@ public abstract class AbstractEstate implements Estate {
     }
     @Override
     public void setItemTagWhitelist(Set<String> itemTagWhitelist) {
-        this.itemTagWhitelist = itemTagWhitelist;
+        this.itemTagWhitelist = copyOf(itemTagWhitelist);
     }
 
     @Override
@@ -435,7 +457,7 @@ public abstract class AbstractEstate implements Estate {
 
     @Override
     public void setEntitySpawnTagWhitelist(Set<String> entitySpawnTagWhitelist) {
-        this.entitySpawnTagWhitelist = entitySpawnTagWhitelist;
+        this.entitySpawnTagWhitelist = copyOf(entitySpawnTagWhitelist);
     }
     @Override
     public Set<String> getEntitySpawnWhitelist() {
@@ -443,7 +465,7 @@ public abstract class AbstractEstate implements Estate {
     }
     @Override
     public void setEntitySpawnWhitelist(Set<String> entitySpawnWhitelist) {
-        this.entitySpawnWhitelist = entitySpawnWhitelist;
+        this.entitySpawnWhitelist = copyOf(entitySpawnWhitelist);
     }
 
     @Override

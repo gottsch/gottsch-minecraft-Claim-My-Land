@@ -19,6 +19,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # Claim My Land — Changelog
 
+## [2.9.3] - 2026-12-22
+
+> **Fire no longer burns anything in a parcel unless you allow it.** The `preventFireSpread` setting of
+> an estate has always been on by default, but it didn't work. Now that it does, it also stops your own
+> fire on your own land. To allow fire, use `/cml estate preventFireSpread <estate> false`.
+
+### 🐛 Fixed
+
+- **Holding a deed opened other people's doors, levers and chests** — anyone with a deed in hand could
+  use the blocks in any parcel. A deed still works on the ground, but opens nothing without access.
+- **Holding a whitelisted item opened everything** — a player with an item from an estate's item
+  whitelist in hand, such as a book or a boat, could use every door, lever and chest there. Whitelisted
+  items still work on the land, but only open blocks that are whitelisted themselves. **If you relied on
+  a whitelisted item to open a block, such as a key from another mod, whitelist that block as well.**
+- **Pistons could take blocks out of a parcel** — a sticky piston outside could pull blocks out. Vertical
+  pistons, pistons in a chunk without parcels, and blocks moved sideways by slime or honey weren't
+  checked at all. Now every block that a piston moves or breaks is checked, both where it is and where
+  it goes, and so is the piston's arm. A sticky piston that isn't allowed to pull a block lets go of it and
+  retracts, as it does with obsidian.
+- **Pistons on one parcel could move blocks on a neighbour's** — a piston now acts for the owner of the
+  land it stands on. It works in all parcels of that owner, and in parcels where that owner is
+  whitelisted. A piston on unclaimed land can't move blocks into or out of any parcel, even your own.
+- **Fire burned and spread in parcels** even with `preventFireSpread` on, and could set off TNT there.
+  Fire on top of a protected block now goes out by itself. Fireplaces on netherrack stay lit.
+
+## [2.9.2] - 2026-12-21
+
+> **Nation owners: check your player whitelist after updating.** In earlier versions, a friend
+> whitelisted on a newly claimed Zone or Citizen parcel could also be added to the Nation's own
+> whitelist. Those entries can't be told apart from the ones you added, so they are still there.
+> Use `/cml estate whitelist friends list <estate>` and remove anyone who shouldn't have access.
+
+### 🐛 Fixed
+
+#### Lost parcels
+- **Transferring an estate deleted its parcels** — the land became unclaimed. Transfer now moves
+  every parcel to the new owner. The estate keeps its id, name and access type, and the previous
+  owner's whitelists, blacklist and flags are reset. A Nation's Zones go to the new owner with it;
+  Citizens keep their parcels, and unused Citizen deeds stay valid.
+- **Parcels sharing a corner overwrote each other** — parcels were stored by their lowest corner
+  only. A Citizen in the corner of its Zone took over the whole Zone and the Zone was not saved.
+  The same corner in two dimensions collided too. Parcels are now stored by id. A parcel that was
+  already lost this way can't be recovered and must be claimed again.
+- **Removing a parcel could leave other parcels unprotected** until the server restarted.
+- **Estates with several parcels** failed partway through transfer, demolish, remove, join and
+  relinquish.
+- **Removing a parcel after whitelisting a friend failed halfway** — the land was no longer
+  protected, but the parcel still existed.
+- **Splitting an estate stopped the world's parcel data from saving.**
+- **Demolishing an estate returned default-size deeds** — they now have the size of the parcel, and
+  Citizen deeds belong to the right Nation.
+- **Demolishing with a full inventory lost the deed** — it is now dropped at your feet.
+
+#### Access
+- **Buckets could be used on protected land from outside it** — the check used the player's position
+  instead of the block being filled or emptied. Pouring onto your own land while standing in someone
+  else's parcel now works.
+- **Zone, Citizen and Nation estates shared one whitelist** until the server restarted, so a change
+  to one changed the others. Each estate now has its own copy.
+- **Closed Nations refused their own Citizen deeds** — a Citizen deed made for a closed Nation could
+  not be placed in that Nation's Zones, and new Nations start closed. It works again. Player deeds and
+  Citizen deeds of other Nations are still refused.
+- **Any deed could reclaim a relinquished Citizen parcel** — since 2.6, even a tiny deed, a Player deed
+  or another Nation's Citizen deed could take over a relinquished parcel in a closed Nation. The deed
+  must now have at least the parcel's volume, and a closed Nation only accepts its own Citizen deeds.
+- **Off-hand items** are now checked like main-hand items, so eating from the off hand works inside
+  someone else's parcel.
+
+#### Other
+- A Citizen claimed with a Player deed counted twice toward the parcel limit until the server
+  restarted.
+- Estates of a previous world, or of parcels removed with `/cml-ops clear`, no longer remain in
+  memory.
+
 ## [2.9.1] - 2026-07-18
 
 ### 🐛 Fixed

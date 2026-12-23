@@ -15,7 +15,7 @@ public enum PlacementResult {
     /** Position is outside the world border, build height, or otherwise unbuildable. */
     OUTSIDE_WORLD,
 
-    /** Position is inside a Nation whose access type is CLOSED. */
+    /** Position is inside a Nation whose access type is CLOSED, and the deed isn't a Citizen deed of that Nation. */
     NATION_CLOSED,
 
     /** Player is on the enclosing Nation's blacklist. */

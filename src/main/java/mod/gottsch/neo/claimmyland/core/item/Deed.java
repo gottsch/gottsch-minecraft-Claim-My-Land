@@ -258,6 +258,19 @@ public abstract class Deed extends Item {
                     return InteractionResult.FAIL;
                 }
 
+                // reclaiming: check again, as the Nation may have changed since the stone was placed.
+                // must be done before applyWorldPosition() replaces the size of the deed.
+                if (registryParcel.filter(Deed::isRelinquishedCitizen).isPresent()) {
+                    PlacementResult placement = parcel.canPlaceAt(context.getLevel(), targetCoords);
+                    if (!placement.isSuccess()) {
+                        PlayerMessageHelper.sendFailure(context.getPlayer(), placementLangKey(placement));
+                        return InteractionResult.FAIL;
+                    }
+                    if (isTooSmallToReclaim(parcel, registryParcel.get(), context.getPlayer())) {
+                        return InteractionResult.FAIL;
+                    }
+                }
+
                 Box parcelBox = foundationStoneBlockEntity.getAbsoluteBox();
                 applyWorldPosition(parcel, foundationStoneBlockEntity);
 
@@ -389,6 +402,11 @@ public abstract class Deed extends Item {
                 return InteractionResult.FAIL;
             }
 
+            Optional<Parcel> existing = ParcelRegistry.findLeastSignificant(placeTargetCoords, dimId.toString());
+            if (existing.isPresent() && isTooSmallToReclaim(parcel, existing.get(), context.getPlayer())) {
+                return InteractionResult.FAIL;
+            }
+
             boolean placed = placeBlock(placeContext, foundationStone.defaultBlockState());
             return placed ? InteractionResult.SUCCESS : InteractionResult.FAIL;
         }
@@ -411,6 +429,29 @@ public abstract class Deed extends Item {
             case SUCCESS              -> throw new IllegalArgumentException(
                     "placementLangKey called with SUCCESS");
         };
+    }
+
+    private static boolean isRelinquishedCitizen(Parcel parcel) {
+        return parcel.isCitizen() && parcel.getEstate().isRelinquished();
+    }
+
+    /**
+     * A relinquished Citizen parcel can only be reclaimed with a deed of the same or a greater volume.
+     * Tells the player if the deed is too small.
+     *
+     * @param deedParcel the parcel created from the deed. it must still have the size of the deed
+     * @param existing the parcel at the position of the foundation stone
+     */
+    private static boolean isTooSmallToReclaim(Parcel deedParcel, Parcel existing, Player player) {
+        if (!isRelinquishedCitizen(existing) || deedParcel.getArea() >= existing.getArea()) {
+            return false;
+        }
+        PlayerMessageHelper.sendFailure(player,
+                "deed.claim.insufficient_size",
+                "deed.claim.insufficient_size.detail",
+                ModUtil.getSize(deedParcel.getSize()).toShortString(),
+                ModUtil.getSize(existing.getSize()).toShortString());
+        return true;
     }
 
     protected void applyWorldPosition(Parcel parcel, FoundationStoneBlockEntity fbe) {

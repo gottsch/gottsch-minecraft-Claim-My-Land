@@ -190,6 +190,36 @@ public class ParcelChunkIndex {
     }
 
     /**
+     * Is any parcel registered in a chunk within distance blocks of (blockX, blockZ)?
+     * For events that reach further than the block they happen at, ex. pistons.
+     */
+    public static boolean isAnyChunkClaimed(int blockX, int blockZ, int distance, String dimension) {
+        int minX = blockX - distance;
+        int maxX = blockX + distance;
+        int minZ = blockZ - distance;
+        int maxZ = blockZ + distance;
+
+        for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+                if (CHUNK_TO_PARCEL_IDS.containsKey(new ChunkKey(dimension, cx, cz))) {
+                    return true;
+                }
+            }
+        }
+        synchronized (MEGA_PARCELS) {
+            for (Parcel mp : MEGA_PARCELS) {
+                ICoords min = mp.getMinCoords();
+                ICoords max = mp.getMaxCoords();
+                if (maxX >= min.getX() && minX <= max.getX()
+                        && maxZ >= min.getZ() && minZ <= max.getZ()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns an immutable snapshot of the IDs of all parcels registered in the
      * chunk containing block (blockX, blockZ), including any mega-parcels that
      * cover this block. Intended for debugging; not for the hot path.

@@ -83,6 +83,11 @@ public interface Estate {
 
     void setId(UUID id);
 
+    /**
+     * gives the estate to a new owner and resets the settings of the previous owner ie whitelists and flags.
+     */
+    void changeOwner(UUID newOwnerId);
+
     UUID getOwnerId();
     void setOwnerId(UUID ownerId);
 

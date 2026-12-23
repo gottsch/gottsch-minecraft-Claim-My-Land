@@ -46,15 +46,26 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -63,8 +74,10 @@ import net.neoforged.neoforge.event.level.*;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -76,6 +89,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ModEvents {
 
     private static final int RESYNC_INTERVAL = 6000; // 5 minutes @ 20 ticks/sec
+    // the furthest block that a piston can move, plus one for where it goes and one for the arm
+    private static final int PISTON_REACH = PistonStructureResolver.MAX_PUSH_DEPTH + 2;
     private static final Map<ResourceKey<Level>, Integer> resyncTickCounters = new ConcurrentHashMap<>();
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -488,10 +503,19 @@ public class ModEvents {
                     (ServerPlayer) event.getEntity(),
                     Coords.of(event.getPos()),
                     getDimensionString(event.getLevel()),
-                    state,
-                    heldItem)) {
+                    state)) {
 
-                event.setCanceled(true);
+                // a whitelisted item can be used on the land, but it doesn't open anything there.
+                // the same goes for a deed, ex. in the zone of a nation. Deed.useOn() checks the rest.
+                if (ParcelRegistry.hasInteractAccess(
+                        (ServerPlayer) event.getEntity(),
+                        Coords.of(event.getPos()),
+                        getDimensionString(event.getLevel()),
+                        heldItem)) {
+                    event.setUseBlock(TriState.FALSE);
+                } else {
+                    event.setCanceled(true);
+                }
 //                if (ClaimMyLand.LOGGER.isDebugEnabled()) {
 //                    ClaimMyLand.LOGGER.debug("denied right click -> {} @ {} w/ hand -> {}", event.getEntity().getDisplayName().getString(), Coords.of(event.getPos()).toShortString(), event.getHand().toString());
 //                }
@@ -512,8 +536,19 @@ public class ModEvents {
             return;
         }
 
-        // chunk pre-filter
+        // event.getPos() is the player's position, but a bucket changes the block that the player is aiming at
         BlockPos pos = event.getPos();
+        ItemStack heldItem = event.getItemStack();
+        boolean isBucket = heldItem.getItem() instanceof BucketItem;
+        if (isBucket) {
+            Optional<BlockPos> target = findBucketTarget(event.getLevel(), event.getEntity(), (BucketItem) heldItem.getItem());
+            if (target.isEmpty()) {
+                return;
+            }
+            pos = target.get();
+        }
+
+        // chunk pre-filter
         String dimension = getDimensionString(event.getLevel());
         if (!ParcelChunkIndex.isChunkClaimed(pos.getX(), pos.getZ(), dimension)) {
             return; // O(1) — this chunk has no parcels, skip BST entirely
@@ -530,11 +565,6 @@ public class ModEvents {
 
 //        if (event.getEntity() instanceof Player) {
 
-        ItemStack heldItem = ItemStack.EMPTY;
-        if (event.getHand() == InteractionHand.MAIN_HAND) {
-            heldItem = ((Player) event.getEntity()).getItemInHand(InteractionHand.MAIN_HAND);
-        } // TODO check other hand
-
         // Consumables (food, potions, milk) only affect the player — never restrict them inside a parcel.
         UseAnim useAnim = heldItem.getUseAnimation();
         if (useAnim == UseAnim.EAT || useAnim == UseAnim.DRINK) {
@@ -543,12 +573,16 @@ public class ModEvents {
 
         if (!ParcelRegistry.hasInteractAccess(
                 (ServerPlayer) event.getEntity(),
-                Coords.of(event.getPos()),
-                getDimensionString(event.getLevel()),
+                Coords.of(pos),
+                dimension,
                 heldItem)) {
             event.setCanceled(true);
+            if (isBucket) {
+                // the client has already filled or emptied its own copy of the bucket
+                event.getEntity().inventoryMenu.sendAllDataToRemote();
+            }
             if (ClaimMyLand.LOGGER.isDebugEnabled()) {
-                ClaimMyLand.LOGGER.debug("denied right click -> {} @ {} w/ hand -> {}", event.getEntity().getDisplayName().getString(), Coords.of(event.getPos()).toShortString(), event.getHand().toString());
+                ClaimMyLand.LOGGER.debug("denied right click -> {} @ {} w/ hand -> {}", event.getEntity().getDisplayName().getString(), Coords.of(pos).toShortString(), event.getHand().toString());
             }
 //                if (event.getHand() == InteractionHand.MAIN_HAND) { // reduces to only 1 message per action
 //                    if (!event.getLevel().isClientSide()) {
@@ -560,6 +594,29 @@ public class ModEvents {
 //        else if (ParcelRegistry.intersectsParcel(Coords.of(event.getPos()))) {
 //            event.setCanceled(true);
 //        }
+    }
+
+    /**
+     * finds the block that a bucket would fill or empty. uses the same targeting as BucketItem.use().
+     *
+     * @return empty if the player isn't aiming at a block within reach
+     */
+    private static Optional<BlockPos> findBucketTarget(Level level, Player player, BucketItem bucket) {
+        boolean isEmptyBucket = bucket.content == Fluids.EMPTY;
+        BlockHitResult hit = Item.getPlayerPOVHitResult(level, player,
+                isEmptyBucket ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE);
+        if (hit.getType() != HitResult.Type.BLOCK) {
+            return Optional.empty();
+        }
+
+        BlockPos pos = hit.getBlockPos();
+        BlockState state = level.getBlockState(pos);
+        // an empty bucket takes from the block itself, and a full one can waterlog it
+        if (isEmptyBucket || (state.getBlock() instanceof LiquidBlockContainer container
+                && container.canPlaceLiquid(player, level, pos, state, bucket.content))) {
+            return Optional.of(pos);
+        }
+        return Optional.of(pos.relative(hit.getDirection()));
     }
 
     @SubscribeEvent
@@ -577,74 +634,91 @@ public class ModEvents {
         }
     }
 
+    /**
+     * Stops a piston from extending. It may always retract, as cancelling that would leave it stuck. What a
+     * retracting piston pulls is checked just before, in {@link #isPullPrevented}.
+     */
     @SubscribeEvent
     public static void onPiston(final PistonEvent.Pre event) {
-        if (event.getLevel().isClientSide()) {
-            return;
+        if (event.getPistonMoveType() == PistonEvent.PistonMoveType.EXTEND
+                && event.getLevel() instanceof ServerLevel level
+                && isPistonMovePrevented(level, event.getPos(), event.getDirection(), true)) {
+            event.setCanceled(true);
         }
+    }
 
-        // chunk pre-filter
-        BlockPos pos = event.getPos();
-        String dimension = getDimensionString(event.getLevel());
-        if (!ParcelChunkIndex.isChunkClaimed(pos.getX(), pos.getZ(), dimension)) {
-            return; // O(1) — this chunk has no parcels, skip BST entirely
+    /**
+     * Whether a sticky piston that is about to retract has to let go of the blocks in front of it, because it
+     * may not move one of them.
+     */
+    public static boolean isPullPrevented(ServerLevel level, BlockPos piston, Direction facing) {
+        return isPistonMovePrevented(level, piston, facing, false);
+    }
+
+    private static boolean isPistonMovePrevented(ServerLevel level, BlockPos piston, Direction facing,
+                                                 boolean isExtending) {
+        // chunk pre-filter, for every block that the piston can reach
+        String dimension = getDimensionString(level);
+        if (!ParcelChunkIndex.isAnyChunkClaimed(piston.getX(), piston.getZ(), PISTON_REACH, dimension)) {
+            return false;
         }
 
         if (!Config.SERVER.protection.enablePistionEvent.get()) {
-            return;
+            return false;
         }
 
         // check dimension
-        if (!isInProtectedDimension(event.getLevel())) {
-            return;
+        if (!isInProtectedDimension(level)) {
+            return false;
         }
 
-        if (event.getDirection() == Direction.UP || event.getDirection() == Direction.DOWN) {
-            return;
+        PistonStructureResolver structure = new PistonStructureResolver(level, piston, facing, isExtending);
+        BlockPos armPos = piston.relative(facing);
+        if (!(isExtending ? structure.resolve() : resolvePull(level, armPos, structure))) {
+            return false; // nothing will move
         }
 
-        // check if piston itself is inside protected area - if so, exit ie. allow movement
-        if (ParcelRegistry.intersectsParcel(Coords.of(event.getPos()), dimension)) {
-            return;
+        Set<BlockPos> affected = new HashSet<>(structure.getToDestroy());
+        for (BlockPos pos : structure.getToPush()) {
+            affected.add(pos);
+            affected.add(pos.relative(structure.getPushDirection()));
+        }
+        if (isExtending) {
+            affected.add(armPos);
         }
 
-        if (event.getPistonMoveType() == PistonEvent.PistonMoveType.EXTEND) {
-            for (int count = 1; count <= 12; count++) {
-                int xOffset = 0;
-                int zOffset = 0;
-                int xPush = 0;
-                int zPush = 0;
-                switch (event.getDirection()) {
-                    default:
-                    case NORTH:
-                        zOffset = -count;
-                        zPush = -1;
-                        break;
-                    case SOUTH:
-                        zOffset = count;
-                        zPush = +1;
-                        break;
-                    case WEST:
-                        xOffset = -count;
-                        xPush = -1;
-                        break;
-                    case EAST:
-                        xOffset = count;
-                        xPush = 1;
-                        break;
-                }
-
-                if (event.getLevel().getBlockState(event.getPos().offset(xOffset, 0, zOffset)).isSolid()) {
-                    // prevent protected blocks from breaking
-                    if (ParcelRegistry.intersectsParcel(Coords.of(event.getPos().offset(xOffset, 0, zOffset)), dimension) ||
-                            ParcelRegistry.intersectsParcel(Coords.of(event.getPos().offset(xOffset + xPush, 0, zOffset + zPush)), dimension)) {
-                        event.setCanceled(true);
-                        return;
-                    }
-                } else {
-                    return;
-                }
+        for (BlockPos pos : affected) {
+            if (ParcelChunkIndex.isChunkClaimed(pos.getX(), pos.getZ(), dimension)
+                    && !ParcelRegistry.isPistonAllowed(Coords.of(piston), Coords.of(pos), dimension)) {
+                return true;
             }
+        }
+        return false;
+    }
+
+    /**
+     * Finds the blocks that a retracting sticky piston will pull. Its arm is still in the way, so nothing
+     * would be found. The game removes the arm before it looks, so this does the same, but only in the
+     * chunk's data: no block updates, and nothing is sent to players.
+     *
+     * @return false if the piston won't pull anything
+     */
+    private static boolean resolvePull(ServerLevel level, BlockPos armPos, PistonStructureResolver structure) {
+        BlockState arm = level.getBlockState(armPos);
+        // the arm of a moving piston is a MOVING_PISTON
+        if (!arm.is(Blocks.PISTON_HEAD) && !arm.is(Blocks.MOVING_PISTON)) {
+            return structure.resolve();
+        }
+
+        LevelChunkSection section = level.getChunk(armPos).getSection(level.getSectionIndex(armPos.getY()));
+        int x = armPos.getX() & 15;
+        int y = armPos.getY() & 15;
+        int z = armPos.getZ() & 15;
+        section.setBlockState(x, y, z, Blocks.AIR.defaultBlockState());
+        try {
+            return structure.resolve();
+        } finally {
+            section.setBlockState(x, y, z, arm);
         }
     }
 
@@ -730,6 +804,22 @@ public class ModEvents {
             event.setCanceled(true);
             PlayerMessageHelper.sendFailure(player, "teleport.enderpearl.blocked");
         }
+    }
+
+    /**
+     * Whether fire is kept from burning or spreading to a position. Called by FireBlockMixin, as there is no
+     * event for it.
+     *
+     * @param fire the state of the fire block
+     */
+    public static boolean isFireSpreadPrevented(Level level, BlockPos pos, BlockState fire) {
+        if (level.isClientSide()) return false;
+
+        String dimension = getDimensionString(level);
+        if (!ParcelChunkIndex.isChunkClaimed(pos.getX(), pos.getZ(), dimension)) return false;
+        if (!isInProtectedDimension(level)) return false;
+
+        return ParcelRegistry.isFireSpreadPrevented(Coords.of(pos), fire, dimension);
     }
 
     /**

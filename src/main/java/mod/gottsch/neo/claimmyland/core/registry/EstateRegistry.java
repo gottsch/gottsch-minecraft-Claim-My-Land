@@ -1,8 +1,9 @@
 package mod.gottsch.neo.claimmyland.core.registry;
 
 import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.EstateContext;
+import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
 import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
+import net.minecraft.server.level.ServerLevel;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -44,20 +45,14 @@ public class EstateRegistry {
         });
     }
 
-    public static void unregister(Estate estate) {
-        // remove estate from all registries
-        Set<Estate> estates = ESTATES_BY_OWNER.get(estate.getOwnerId());
-        if (!estates.isEmpty()) {
-            estates.removeIf(e -> e.getId().equals(estate.getId()));
-        }
-
-        estate.getPlayerWhitelist().forEach(friend -> {
-            Set<Estate> friendsEstates = ESTATES_BY_FRIENDS.get(friend);
-            if (!friendsEstates.isEmpty()) {
-                friendsEstates.removeIf(e -> e.getId().equals(estate.getId()));
-            }
-        });
-
+    /**
+     * removes an estate from all registries.
+     * the owner and friends maps are searched by estate id, because the estate's owner or friends may have changed
+     * since it was registered.
+     */
+    public static synchronized void unregister(Estate estate) {
+        ESTATES_BY_OWNER.values().forEach(estates -> estates.removeIf(e -> e.getId().equals(estate.getId())));
+        ESTATES_BY_FRIENDS.values().forEach(estates -> estates.removeIf(e -> e.getId().equals(estate.getId())));
         ESTATES_BY_ID.remove(estate.getId());
     }
 
@@ -86,30 +81,37 @@ public class EstateRegistry {
         return ESTATES_BY_OWNER.keySet().stream().toList();
     }
 
-    public static Estate transfer(Estate estate, UUID newOwnerUuid) {
-        // remove estate from registry
-        EstateRegistry.unregister(estate);
+    /**
+     * transfers an estate with all its parcels to a new owner, and notifies nearby clients.
+     */
+    public static void transfer(ServerLevel level, Estate estate, UUID newOwnerUuid) {
+        transfer(estate, newOwnerUuid).forEach(parcel -> CMLNetwork.syncParcelToTrackingPlayers(level, parcel));
+    }
 
-        // save the parcels
-        Set<Parcel> parcels =  estate.findParcels();
+    /**
+     * transfers an estate with all its parcels to a new owner.
+     * the estate keeps its id, name and access type; the whitelists, blacklist and flags of the previous owner are
+     * reset. the zones of a nation always belong to the nation's owner, so they are transferred too.
+     *
+     * @return all the parcels that changed owner
+     */
+    public static synchronized Set<Parcel> transfer(Estate estate, UUID newOwnerUuid) {
+        UUID oldOwnerUuid = estate.getOwnerId();
+        Set<Parcel> parcels = estate.findParcels();
 
-        // remove parcels from registry
         parcels.forEach(ParcelRegistry::unregisterParcel);
+        estate.changeOwner(newOwnerUuid);
+        parcels.forEach(ParcelRegistry::register);
 
-        // create a new estate
-        EstateContext newEstate = new EstateContext(newOwnerUuid);
-
-        parcels.forEach(parcel -> {
-            // update parcels' estate
-            parcel.setEstate(newEstate);
-            //  add parcels to registry
-            ParcelRegistry.register(parcel);
-        });
-
-        // add estate to registry
-        EstateRegistry.register(newEstate);
-
-        return newEstate;
+        Set<Parcel> transferred = new HashSet<>(parcels);
+        if (estate.isNation()) {
+            ParcelRegistry.findAllByNationEstateId(estate.getId()).stream()
+                    .map(Parcel::getEstate)
+                    .filter(tenant -> tenant.isZone() && Objects.equals(tenant.getOwnerId(), oldOwnerUuid))
+                    .collect(Collectors.toSet())
+                    .forEach(zone -> transferred.addAll(transfer(zone, newOwnerUuid)));
+        }
+        return transferred;
     }
 
     public static boolean hasName(String name) {
