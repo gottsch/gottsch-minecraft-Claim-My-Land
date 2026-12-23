@@ -19,16 +19,13 @@
 package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.EstateFlag;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerPlayer;
 
-import java.util.Optional;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -37,79 +34,23 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author Mark Gottschling on <date>
  */
 public class PreventFireSpreadSubCommand implements SubCommand {
-    private String PREVENT_FIRE_SPREAD = "preventFireSpread";
+
+    private static final String PREVENT_FIRE_SPREAD = "preventFireSpread";
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(PREVENT_FIRE_SPREAD)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(PREVENT_FIRE_SPREAD, BoolArgumentType.bool())
-                                .executes(source -> {
-                                    return preventFireSpread(source.getSource(),
-                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                            BoolArgumentType.getBool(source, PREVENT_FIRE_SPREAD));
-                                })
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(PREVENT_FIRE_SPREAD).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .then(Commands.argument(PREVENT_FIRE_SPREAD, BoolArgumentType.bool())
+                        .executes(whose.run((context, ownerId) -> preventFireSpread(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME),
+                                BoolArgumentType.getBool(context, PREVENT_FIRE_SPREAD)))))));
     }
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(PREVENT_FIRE_SPREAD)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_ESTATE_NAMES)
-                                .then(Commands.argument(PREVENT_FIRE_SPREAD, BoolArgumentType.bool())
-                                        .executes(source -> {
-                                            return preventFireSpread(source.getSource(),
-                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    BoolArgumentType.getBool(source, PREVENT_FIRE_SPREAD));
-                                        })
-                                )
-                        )
-                );
-    }
-
-    // player version
-    public int preventFireSpread(CommandSourceStack source, String estateName, boolean preventFireSpread) {
-        ServerPlayer player = source.getPlayer();
-        return preventFireSpread(source, player.getScoreboardName(), estateName, preventFireSpread);
-    }
-
-    public int preventFireSpread(CommandSourceStack source, String ownerName, String estateName, boolean preventFireSpread) {
-        try {
-            Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-            if (ownerUuid.isEmpty()) {
-                sendUnableToLocatePlayerMessage(source, ownerName);
-                return -1;
-            }
-
-            Optional<Estate> optionalEstate = CommandHelper.getEstateByOwner(source, ownerUuid.get(), estateName);
-            if (optionalEstate.isEmpty()) {
-                failure(source, "estate.unable_to_locate");
-                return -1;
-            }
-
-            Estate estate = optionalEstate.get();
-
-            // validate ownership
-            if (!estate.getOwnerId().equals(ownerUuid.get())) {
-                failure(source, "estate.not_owner");
-                return -1;
-            }
-
-            estate.setPreventFireSpread(preventFireSpread);
-            save(source.getLevel());
-
-            sendSuccess(source, "estate.prevent_fire_spread.success");
-
-        } catch (Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred changing estate preventFireSpread:", e);
-            unexpectedError(source);
-        }
-        return 1;
+    private static int preventFireSpread(CommandSourceStack source, UUID ownerId, String estateName,
+                                         boolean isPrevented) {
+        return withEstate(source, ownerId, estateName, "estate.unable_to_locate", estate ->
+                finish(source, Claims.service().editAccess(Actor.player(ownerId), estate.id(),
+                                access -> access.withFlag(EstateFlag.PREVENT_FIRE_SPREAD, isPrevented)),
+                        "estate.unable_to_locate", "estate.prevent_fire_spread.success"));
     }
 }

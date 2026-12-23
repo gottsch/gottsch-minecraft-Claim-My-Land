@@ -20,26 +20,19 @@
 package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
+import mod.gottsch.neo.claimmyland.core.command.helper.CommandResponseFormatter;
 import mod.gottsch.neo.claimmyland.core.command.helper.ParcelDisplayFormatter;
-import mod.gottsch.neo.claimmyland.core.estate.NationEstate;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
-import mod.gottsch.neo.claimmyland.core.registry.PlayerRegistry;
-import mod.gottsch.neo.claimmyland.core.util.ModUtil;
-import mod.gottsch.neo.gottschcore.spatial.Coords;
-import mod.gottsch.neo.gottschcore.spatial.ICoords;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
@@ -49,86 +42,29 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author Mark Gottschling on 3/4/2026
  */
 public class ClaimedBySubCommand implements SubCommand {
+
     public static final String CLAIMED_BY = "claimed_by";
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
         return Commands.literal(CLAIMED_BY)
-                .executes(source -> claimedBy(source.getSource(), null))
+                .executes(context -> claimedBy(context.getSource(), BlockPos.containing(context.getSource().getPosition())))
                 .then(Commands.argument(POS, BlockPosArgument.blockPos())
-                        .executes(source -> claimedBy(source.getSource(), BlockPosArgument.getBlockPos(source, POS)))
-                );
+                        .executes(context -> claimedBy(context.getSource(), BlockPosArgument.getBlockPos(context, POS))));
     }
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return build();
-    }
-
-    public static int claimedBy(CommandSourceStack source, BlockPos pos) {
-        try {
-            ICoords posCoords = pos == null
-                    ? Coords.of(source.getPosition())
-                    : Coords.of(pos);
-
-            List<Parcel> parcels = new ArrayList<>(ParcelRegistry.find(posCoords,
-                            source.getLevel().dimension().location().toString()).stream()
-                    .filter(p -> p.getType() != ParcelType.ZONE).toList());
-
-            if (parcels.isEmpty()) {
-                sendSuccess(source, "parcel.claimed_by.not_claimed", posCoords.toShortString());
-                return 1;
-            }
-
-            // sort by volume — most-significant (largest) first
-            parcels.sort(Parcel.volumeComparator);
-
-            List<Component> lines = new ArrayList<>();
-            for (int i = 0; i < parcels.size(); i++) {
-                Parcel p = parcels.get(i);
-
-                String borderType = p.getType() == ParcelType.NATION
-                        ? ((NationEstate) p.getEstate()).getAccessType().getSerializedName().toLowerCase()
-                        : null;
-
-                lines.addAll(ParcelDisplayFormatter.formatClaimedBy(
-                        p.getEstate().getName(),
-                        resolvePlayerName(source, p),
-                        p.getType().getSerializedName().toLowerCase(),
-                        p.getCoords().toShortString(),
-                        p.getAbsoluteBox().getMinCoords().toShortString(),
-                        p.getAbsoluteBox().getMaxCoords().toShortString(),
-                        ModUtil.getSize(p.getBox()).toShortString(),
-                        borderType,
-                        p.getDimension()
-                ));
-
-                // blank line between parcels, not after the last one
-                if (i < parcels.size() - 1) {
-                    lines.add(Component.literal(""));
-                }
-            }
-
-            sendLines(source, lines);
-
-        } catch (Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred retrieving claimed by:", e);
-            unexpectedError(source);
+    /** Lists the citizen, or whatever else is claimed there, and the nation around it. */
+    private static int claimedBy(CommandSourceStack source, BlockPos pos) {
+        List<Holding> holdings = Claims.store()
+                .findAll(Claims.dimension(source.getLevel()), pos.getX(), pos.getY(), pos.getZ()).stream()
+                .filter(holding -> holding.estate().type() != EstateType.ZONE).toList();
+        if (holdings.isEmpty()) {
+            sendLines(source, CommandResponseFormatter.formatInfo("parcel.claimed_by.not_claimed", pos.toShortString()));
+            return DONE;
         }
-        return 1;
-    }
-
-    /**
-     * Resolves a human-readable player name from the parcel's owner UUID.
-     * Falls back to the raw UUID string if the player cannot be found.
-     */
-    private static String resolvePlayerName(CommandSourceStack source, Parcel parcel) {
-        Player onlinePlayer = source.getLevel().getPlayerByUUID(parcel.getOwnerId());
-        if (onlinePlayer != null) {
-            return onlinePlayer.getScoreboardName();
-        }
-
-        Optional<String> registryName = PlayerRegistry.get(parcel.getOwnerId());
-        return registryName.orElse(parcel.getOwnerId().toString());
+        List<Component> lines = new ArrayList<>();
+        holdings.forEach(holding -> lines.addAll(ParcelDisplayFormatter.formatClaimedBy(holding)));
+        sendLines(source, lines);
+        return DONE;
     }
 }

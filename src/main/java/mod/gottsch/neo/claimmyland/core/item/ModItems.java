@@ -19,95 +19,50 @@
  */
 package mod.gottsch.neo.claimmyland.core.item;
 
+import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.block.ModBlocks;
-import mod.gottsch.neo.claimmyland.core.block.entity.FoundationStoneBlockEntity;
 import mod.gottsch.neo.claimmyland.core.setup.Registration;
 import mod.gottsch.neo.gottschcore.spatial.Box;
 import mod.gottsch.neo.gottschcore.spatial.Coords;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredItem;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
  *
  */
 public class ModItems {
-    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED = Registration.ITEMS.register("player_deed", () -> new PlayerDeed(new Item.Properties()));
-    public static DeferredHolder<Item, NationDeed> NATION_DEED = Registration.ITEMS.register("nation_deed", () -> new NationDeed(new Item.Properties()));
-    public static DeferredHolder<Item, CitizenDeed> CITIZEN_DEED = Registration.ITEMS.register("citizen_deed", () -> new CitizenDeed(new Item.Properties()));
+    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED = Registration.ITEMS.register("player_deed",
+            () -> new PlayerDeed(new Item.Properties(), Deed.DEFAULT_SIZE));
+    public static DeferredHolder<Item, NationDeed> NATION_DEED = Registration.ITEMS.register("nation_deed",
+            () -> new NationDeed(new Item.Properties(), Deed.DEFAULT_SIZE));
+    public static DeferredHolder<Item, CitizenDeed> CITIZEN_DEED = Registration.ITEMS.register("citizen_deed",
+            () -> new CitizenDeed(new Item.Properties()));
 
-    // pre-set 10x20x10 player parcel
-    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED_10 = Registration.ITEMS.register("player_deed_10", () -> new PlayerDeed(new Item.Properties()) {
-            @Override
-            protected void populateFoundationStone(FoundationStoneBlockEntity blockEntity, ItemStack deed, BlockPos pos, Player player) {
-                CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-                if (!tag.contains(Deed.SIZE)) {
-                    DeedFactory.createPlayerDeed(deed, new Box(Coords.of(0, -10, 0), Coords.of(9, 9, 9)));
-                }
-                super.populateFoundationStone(blockEntity, deed, pos, player);
-            }
-        }
-    );
+    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED_10 = Registration.ITEMS.register("player_deed_10",
+            () -> new PlayerDeed(new Item.Properties(), new Box(Coords.of(0, -10, 0), Coords.of(9, 9, 9))));
+    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED_16 = Registration.ITEMS.register("player_deed_16",
+            () -> new PlayerDeed(new Item.Properties(), new Box(Coords.of(0, -16, 0), Coords.of(15, 15, 15))));
+    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED_32 = Registration.ITEMS.register("player_deed_32",
+            () -> new PlayerDeed(new Item.Properties(), new Box(Coords.of(0, -32, 0), Coords.of(31, 31, 31))));
+    public static DeferredHolder<Item, NationDeed> NATION_DEED_100 = Registration.ITEMS.register("nation_deed_100",
+            () -> new NationDeed(new Item.Properties(), new Box(Coords.of(0, 0, 0), Coords.of(99, 0, 99))));
 
-    // pre-set 16x32x16 player parcel
-    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED_16 = Registration.ITEMS.register("player_deed_16", () -> new PlayerDeed(new Item.Properties()) {
-        @Override
-        protected void populateFoundationStone(FoundationStoneBlockEntity blockEntity, ItemStack deed, BlockPos pos, Player player) {
-            CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-            if (!tag.contains(Deed.SIZE)) {
-                DeedFactory.createPlayerDeed(deed, new Box(Coords.of(0, -16, 0), Coords.of(15, 15, 15)));
-            }
-            super.populateFoundationStone(blockEntity, deed, pos, player);
-        }
-    });
-
-    // pre-set 32x64x32 player parcel
-    public static DeferredHolder<Item, PlayerDeed> PLAYER_DEED_32 = Registration.ITEMS.register("player_deed_32", () -> new PlayerDeed(new Item.Properties()) {
-        @Override
-        protected void populateFoundationStone(FoundationStoneBlockEntity blockEntity, ItemStack deed, BlockPos pos, Player player) {
-            CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-            if (!tag.contains(Deed.SIZE)) {
-                DeedFactory.createPlayerDeed(deed, new Box(Coords.of(0, -32, 0), Coords.of(31, 31, 31)));
-            }
-            super.populateFoundationStone(blockEntity, deed, pos, player);
-        }
-    });
-
-    // pre-set 100x100 nation parcel
-    public static DeferredHolder<Item, NationDeed> NATION_DEED_100 = Registration.ITEMS.register("nation_deed_100", () -> new NationDeed(new Item.Properties()) {
-        @Override
-        protected void populateFoundationStone(FoundationStoneBlockEntity blockEntity, ItemStack deed, BlockPos pos, Player player) {
-            CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-            if (!tag.contains(Deed.SIZE)) {
-                DeedFactory.createNationDeed(blockEntity.getLevel(), deed, new Box(Coords.of(0, 0, 0), Coords.of(99, 0, 99)));
-            }
-            super.populateFoundationStone(blockEntity, deed, pos, player);
-        }
-    });
-
-    // NOTE these exist as item blocks, for the sole reason of displaying in a Patchouli book.
     public static DeferredHolder<Item, BlockItem> PLAYER_FOUNDATION_STONE = fromBlock(ModBlocks.PLAYER_FOUNDATION_STONE, Item.Properties::new);
     public static DeferredHolder<Item, BlockItem> CITIZEN_FOUNDATION_STONE = fromBlock(ModBlocks.CITIZEN_FOUNDATION_STONE, Item.Properties::new);
     public static DeferredHolder<Item, BlockItem> NATION_FOUNDATION_STONE = fromBlock(ModBlocks.NATION_FOUNDATION_STONE, Item.Properties::new);
 
     public static DeferredHolder<Item, BlockItem> BORDER_STONE = fromBorderStone(ModBlocks.BORDER_STONE, Item.Properties::new);
-    public static DeferredHolder<Item, BlockItem> CITIZEN_PLACEMENT_TOOL = fromCitizenPlacement(ModBlocks.CITIZEN_PLACEMENT_BLOCK, Item.Properties::new);
-    public static DeferredHolder<Item, BlockItem> ZONING_PLACEMENT_TOOL = fromZonePlacement(ModBlocks.ZONE_PLACEMENT_BLOCK, Item.Properties::new);
 
+    public static final DeferredHolder<Item, MarkerItem> MARKER =
+            Registration.ITEMS.register("marker", () -> new MarkerItem(new Item.Properties()));
 
-    // tools
-//    public static DeferredHolder<Item> ZONING_TOOL = Registration.ITEMS.register("zoning_tool", () -> new ZoningTool(new Item.Properties()));
     public static final DeferredHolder<Item, IronNameTagItem> IRON_NAME_TAG =
             Registration.ITEMS.register("iron_name_tag",
                     () -> new IronNameTagItem(new Item.Properties().stacksTo(16)));
@@ -121,7 +76,10 @@ public class ModItems {
      * @param bus
      */
     public static void register(IEventBus bus) {
-        // cycle through all block and create items
+        // the tools of 2.x turn into markers, wherever they are
+        for (String tool : List.of("zone_placement", "citizen_placement")) {
+            Registration.ITEMS.addAlias(ResourceLocation.fromNamespaceAndPath(ClaimMyLand.MOD_ID, tool), MARKER.getId());
+        }
         Registration.registerItems(bus);
     }
 
@@ -147,12 +105,5 @@ public class ModItems {
 
     public static <B extends Block> DeferredHolder<Item, BlockItem> fromBorderStone(DeferredHolder<Block, B> block, Supplier<Item.Properties> itemProperties) {
         return Registration.ITEMS.register(block.getId().getPath(), () -> new BorderStoneBlockItem(block.get(), itemProperties.get()));
-    }
-
-    public static <B extends Block> DeferredHolder<Item, BlockItem> fromCitizenPlacement(DeferredHolder<Block, B> block, Supplier<Item.Properties> itemProperties) {
-        return Registration.ITEMS.register(block.getId().getPath(), () -> new CitizenTool(block.get(), itemProperties.get()));
-    }
-    public static <B extends Block> DeferredHolder<Item, BlockItem> fromZonePlacement(DeferredHolder<Block, B> block, Supplier<Item.Properties> itemProperties) {
-        return Registration.ITEMS.register(block.getId().getPath(), () -> new ZoningTool(block.get(), itemProperties.get()));
     }
 }

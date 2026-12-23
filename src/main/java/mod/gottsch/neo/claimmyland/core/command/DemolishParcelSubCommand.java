@@ -19,27 +19,17 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.item.Deed;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import mod.gottsch.neo.claimmyland.core.item.DeedFactory;
-import mod.gottsch.neo.claimmyland.core.item.NationDeed;
-import mod.gottsch.neo.claimmyland.core.parcel.NationalizedParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
-import java.util.Optional;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -49,126 +39,29 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/22/2026
  */
 public class DemolishParcelSubCommand implements SubCommand {
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(DEMOLISH)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_PARCEL_NAMES)
-                                .executes(source -> {
-                                    return demolishParcel(source.getSource(),
-                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                            StringArgumentType.getString(source, PARCEL_NAME));
-                                })
-                        )
-                );
-    }
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-
-        return Commands.literal(DEMOLISH)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_ESTATE_NAMES)
-                                .suggests(OPS_OWNER_NAMES)
-                                .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                        .suggests(OPS_OWNER_ESTATE_PARCEL_NAMES)
-                                        .executes(source -> {
-                                            return demolishParcel(source.getSource(),
-                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    StringArgumentType.getString(source, PARCEL_NAME));
-                                        })
-                                )
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(DEMOLISH).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .then(SubCommand.text(PARCEL_NAME, whose.parcels(ESTATE_NAME))
+                        .executes(whose.run((context, ownerId) -> demolish(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME), SubCommand.get(context, PARCEL_NAME)))))));
     }
 
-    public int demolishParcel(CommandSourceStack source, String estateName, String parcelName) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return demolishParcel(source, player.getScoreboardName(), estateName, parcelName);
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred demonishing parcel:", e);
-            unexpectedError(source);
-            return -1;
-        }
-    }
-
-    /**
-     *
-     * @param source
-     * @param ownerName
-     * @param parcelName
-     * @return
-     */
-    public int demolishParcel(CommandSourceStack source, String ownerName, String estateName, String parcelName){
-        try {
-            ServerPlayer player = CommandHelper.getPlayer(source);
-            Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-
-            if (ownerUuid.isEmpty()) {
-                sendUnableToLocatePlayerMessage(source, ownerName);
-                return -1;
-            }
-            // get the parcel
-            Optional<Parcel> optionalParcel = CommandHelper.findParcelByOwnerEstate(source, ownerUuid.get(), estateName, parcelName);
-            if (optionalParcel.isEmpty()) {
-                failure(source,"parcel.unable_to_locate");
-                return -1;
-            }
-            Parcel parcel = optionalParcel.get();
-
-            // get the type
-            ParcelType type = parcel.getType();
-
-            // TODO refactor the DeedFactory
-            ItemStack deed = switch (type) {
-                case PLAYER -> DeedFactory.createPlayerDeed(parcel.getSize());
-                case NATION -> DeedFactory.createNationDeed(source.getLevel(), parcel.getSize());
-                // requires the NATION_ID
-                case CITIZEN ->
-                        DeedFactory.createCitizenDeed(parcel.getSize(), ((NationalizedParcel)parcel).getNationEstate().getId(), ((NationalizedParcel)parcel).getNationEstate().getName());
-                case ZONE -> ItemStack.EMPTY;
-                default -> ItemStack.EMPTY;
-            };
-
-            // give deed to player
-            if (deed != ItemStack.EMPTY) {
-                // copy props over
-                CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-                tag.putUUID(Deed.PARCEL_ID, parcel.getId());
-                if (parcel instanceof NationalizedParcel nationalizedParcel) {
-                    tag.putUUID(NationDeed.NATION_ESTATE_ID, nationalizedParcel.getNationEstate().getId());
-                    deed.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
-                }
-
-                // drops the deed at the player's feet if their inventory is full
-                ItemHandlerHelper.giveItemToPlayer(player, deed);
-            }
-
-            // remove the parcel
-            removeParcel(source, parcel);
-
-            sendSuccess(source, "parcel.demolish.success");
-            save(source.getLevel());
-
-        } catch (Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred demolishing a parcels:", e);
-            failure(source, "unexpected_error");
-        }
-        return 1;
-    }
-
-    private void removeParcel(CommandSourceStack source, Parcel parcel) {
-
-        // unregister the parcel
-        ParcelRegistry.unregisterParcel(source.getLevel(), parcel);
-
-        // cleanup nation tenant parcels (Citizens, Zones)
-        CommandHelper.cleanupNationTenants(source.getLevel(), parcel.getEstate());
+    /** Whoever runs the command gets the deed. The last parcel takes its estate with it. */
+    private static int demolish(CommandSourceStack source, UUID ownerId, String estateName, String parcelName)
+            throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        return withParcel(source, ownerId, estateName, parcelName, "parcel.demolish.failure", holding -> {
+            // made first, since the deed of a citizen names the nation
+            ItemStack deed = DeedFactory.createFor(holding);
+            return finish(source, Claims.service().removeParcel(Actor.player(ownerId), holding.parcel().id()),
+                    "parcel.demolish.failure", removed -> {
+                        if (!deed.isEmpty()) {
+                            ItemHandlerHelper.giveItemToPlayer(player, deed);
+                        }
+                        sendSuccess(source, "parcel.demolish.success");
+                    });
+        });
     }
 }

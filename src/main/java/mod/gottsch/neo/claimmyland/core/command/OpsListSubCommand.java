@@ -61,9 +61,8 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  *
  * @author Mark Gottschling on Apr 19, 2026
  */
-public class OpsListSubCommand {
+public class OpsListSubCommand implements SubCommand {
     public static final String OPSLIST = "ops_list";
-    public static final String PLAYER_NAME = "player_name";
 
     public static final SuggestionProvider<CommandSourceStack> OPS_LIST_NAMES =
             (context, builder) -> {
@@ -79,7 +78,9 @@ public class OpsListSubCommand {
                 return builder.buildFuture();
             };
 
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
+    /** Only for ops. */
+    @Override
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
         return Commands.literal(OPSLIST)
                 ///// OPSLIST ADD /////
                 .then(Commands.literal(ADD)

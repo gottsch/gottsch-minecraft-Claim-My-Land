@@ -19,20 +19,26 @@
  */
 package mod.gottsch.neo.claimmyland.core.item;
 
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.block.FoundationStone;
 import mod.gottsch.neo.claimmyland.core.block.entity.FoundationStoneBlockEntity;
+import mod.gottsch.neo.claimmyland.core.claim.Bounds;
+import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest;
+import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
+import mod.gottsch.neo.claimmyland.core.claim.Parcel;
+import mod.gottsch.neo.claimmyland.core.claim.Reason;
+import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
 import mod.gottsch.neo.claimmyland.core.command.helper.PlayerMessageHelper;
 import mod.gottsch.neo.claimmyland.core.config.Config;
 import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.claimmyland.core.parcel.*;
-import mod.gottsch.neo.claimmyland.core.persistence.PersistedData;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
-import mod.gottsch.neo.claimmyland.core.registry.PlayerRegistry;
+import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.claimmyland.core.util.CelebrationHelper;
 import mod.gottsch.neo.claimmyland.core.util.LangUtil;
 import mod.gottsch.neo.claimmyland.core.util.ModUtil;
-import mod.gottsch.neo.gottschcore.block.BlockContext;
+import mod.gottsch.neo.claimmyland.server.ClaimMessages;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Outcome;
+import mod.gottsch.neo.claimmyland.server.service.Refusal;
 import mod.gottsch.neo.gottschcore.spatial.Box;
 import mod.gottsch.neo.gottschcore.spatial.Coords;
 import mod.gottsch.neo.gottschcore.spatial.ICoords;
@@ -41,7 +47,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -55,13 +60,13 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -73,596 +78,258 @@ public abstract class Deed extends Item {
     public static final String PARCEL_ID = "parcel_id";
     public static final String DEED_ID = "deed_id";
     public static final String OWNER_ID = "owner_id";
-    public static final String PARCEL_TYPE = "parcel_type";
     public static final String SIZE = "size";
-
-    public static final String ESTATE_ID = "estate_id";
     public static final String NATION_ESTATE_ID = "nation_state_id";
     public static final String NATION_ESTATE_NAME = "nationEstateName";
+    /** Where the deed has its stone. */
+    private static final String POS = "pos";
+
+    /** What is wrong with the deed itself, however the player walks around with it. */
+    private static final Set<Reason> NEVER = EnumSet.of(Reason.OUTSIDE_WORLD, Reason.TOO_WIDE, Reason.OVER_BUDGET,
+            Reason.TOO_MUCH_AREA);
 
     // default size = 1 chunk (16x16), but it is not necessarily aligned with a chunk
     public static final Box DEFAULT_SIZE = new Box(Coords.of(0, -15, 0), Coords.of(16, 16, 16));
-    private ParcelType parcelType;
 
-    /**
-     *
-     * @param properties
-     */
-    public Deed(Properties properties) {
+    private final ParcelType parcelType;
+    private final Box defaultSize;
 
+    /** @param defaultSize the size of a deed that has none written on it */
+    protected Deed(Properties properties, ParcelType parcelType, Box defaultSize) {
         super(properties.stacksTo(1));
+        this.parcelType = parcelType;
+        this.defaultSize = defaultSize;
     }
 
-//    public abstract Parcel createParcel();
-//
-//    public abstract Parcel createParcel(Player player);
-
-    // TODO should return Optional<>
-    /**
-     * creates a parcel from an itemStack
-     *
-     * @param deedStack
-     * @param coords
-     * @param player
-     * @return
-     */
-    public Optional<Parcel> createParcel(ItemStack deedStack, ICoords coords, Player player) {
-        CompoundTag tag = deedStack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-
-        Optional<Parcel> optionalParcel = ParcelTypeRegistry.create(getParcelType());
-
-        if (optionalParcel.isEmpty()) {
-            return optionalParcel;
-        }
-        Parcel parcel = optionalParcel.orElseThrow(IllegalStateException::new);
-
-        // update parcel properties if deed contains them
-        if (tag.contains(PARCEL_ID)) {
-            parcel.setId(tag.getUUID(PARCEL_ID));
-        } else {
-            UUID uuid = UUID.randomUUID();
-            parcel.setId(uuid);
-            tag.putUUID(PARCEL_ID, uuid);
-        }
-        if (tag.contains(DEED_ID)) {
-            parcel.setDeedId(tag.getUUID(DEED_ID));
-        }
-        // 3/10/2025 added if deed id is blank
-        else {
-            UUID uuid = UUID.randomUUID();
-            parcel.setDeedId(uuid);
-            tag.putUUID(DEED_ID, uuid);
-        }
-
-        if (tag.contains(OWNER_ID)) {
-            parcel.setOwnerId(tag.getUUID(OWNER_ID));
-        } else {
-            parcel.setOwnerId(player.getUUID());
-        }
-
-        // update deed item
-        deedStack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
-
-        parcel.setSize(getSize(tag));
-        parcel.setCoords(coords);
-        parcel.setName(parcel.defaultName(player));
-
-        return optionalParcel;
+    public ParcelType getParcelType() {
+        return parcelType;
     }
 
-    /**
-     * checks if the world location is valid
-     * @param level
-     * @param pos
-     * @param size
-     * @param player
-     * @return
-     */
-    protected boolean validateWorldPlacement(Level level, BlockPos pos, Box size, Player player) {
-        if (level.isOutsideBuildHeight(pos.offset(size.getMinCoords().toPos()))
-                || level.isOutsideBuildHeight(pos.offset(size.getMaxCoords().toPos()))) {
-            PlayerMessageHelper.sendFailure(player, "parcel.outside_world_boundaries");
-            return false;
-        }
-        return true;
-    }
+    public abstract Block getFoundationStone();
 
-    /**
-     * checks if the player has met their parcel limit threshold
-     * @param player
-     * @return
-     */
-    protected boolean validateParcelThreshold(Player player) {
-        // gather the number of parcels the player has
-        List<Parcel> parcels = ParcelRegistry.findByOwner(player.getUUID());
-        if (parcels.size() >= Config.SERVER.general.parcelsPerPlayer.get() && !player.hasPermissions(Config.SERVER.general.opsPermissionLevel.get())) {
-            PlayerMessageHelper.sendFailure(player, "parcel.max_reached");
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     *
-     * @param context
-     * @return
-     */
-    @Override
-    public @NotNull InteractionResult useOn(@NotNull UseOnContext context) {
-
-        if (context.getLevel().isClientSide()) {
-            return InteractionResult.SUCCESS;
-        }
-
-        ResourceLocation dimId = context.getLevel().dimension().location();
-        List<? extends String> excluded = Config.SERVER.dimensions.excludedDimensions.get();
-        if (excluded.stream().anyMatch(e -> e.equals(dimId.toString()))) {
-            return InteractionResult.SUCCESS;
-        }
-
-        /*
-         * check if the player has reached their max parcels already
-         */
-        boolean isParcelThresholdValid = validateParcelThreshold(context.getPlayer());
-        if (!isParcelThresholdValid) {
-            return InteractionResult.FAIL;
-        }
-
-        // wrapped BlockPos
-        ICoords targetCoords = Coords.of(context.getClickedPos());
-
-        // create a parcel object from the deed itemStack and context info
-        Optional<Parcel> optionalParcel = createParcel(context.getItemInHand(), targetCoords, context.getPlayer());
-        if (optionalParcel.isEmpty()) {
-            PlayerMessageHelper.sendFailure(context.getPlayer(), "deed.invalid");
-            return InteractionResult.FAIL;
-        }
-
-        Parcel parcel = optionalParcel.get();
-
-        // validate that the parcel's owner id == player id
-        if (!parcel.isOwner(context.getPlayer().getUUID())) {
-            // send not owner of deed message
-            PlayerMessageHelper.sendFailure(context.getPlayer(),"deed.not_owner");
-            return InteractionResult.FAIL;
-        }
-
-        // if using the deed on a foundation stone
-        if (context.getLevel().getBlockState(context.getClickedPos()).is(getFoundationStone())) {
-            /*
-             * validate location for acceptance as parcel
-             */
-            // validate
-            BlockEntity blockEntity = context.getLevel().getBlockEntity(context.getClickedPos());
-            if (blockEntity instanceof FoundationStoneBlockEntity foundationStoneBlockEntity) {
-
-                // ensure deed/parcel has access to the block entity
-                if (!parcel.hasAccessTo(foundationStoneBlockEntity)) {
-                    PlayerMessageHelper.sendFailure(context.getPlayer(),"foundation_stone.incorrect_deed");
-                    return InteractionResult.FAIL;
-                }
-
-                /*
-                 * check if parcel is within another existing parcel
-                 */
-                String dimension = context.getLevel().dimension().location().toString();
-                Optional<Parcel> registryParcel = ParcelRegistry.findLeastSignificant(targetCoords, dimension);
-
-                // Blacklist check — deny if player is blacklisted from the enclosing nation
-                if (ParcelRegistry.isBlacklistedFromNation(
-                        Coords.of(context.getClickedPos()),
-                        context.getPlayer().getUUID(),
-                        dimension)) {
-                    PlayerMessageHelper.sendFailure(context.getPlayer(),
-                            "deed.claim.access_denied");
-                    return InteractionResult.FAIL;
-                }
-
-                // reclaiming: check again, as the Nation may have changed since the stone was placed.
-                // must be done before applyWorldPosition() replaces the size of the deed.
-                if (registryParcel.filter(Deed::isRelinquishedCitizen).isPresent()) {
-                    PlacementResult placement = parcel.canPlaceAt(context.getLevel(), targetCoords);
-                    if (!placement.isSuccess()) {
-                        PlayerMessageHelper.sendFailure(context.getPlayer(), placementLangKey(placement));
-                        return InteractionResult.FAIL;
-                    }
-                    if (isTooSmallToReclaim(parcel, registryParcel.get(), context.getPlayer())) {
-                        return InteractionResult.FAIL;
-                    }
-                }
-
-                Box parcelBox = foundationStoneBlockEntity.getAbsoluteBox();
-                applyWorldPosition(parcel, foundationStoneBlockEntity);
-
-                // Pre-assign a stable UUID before the claim. The pre-claim parcel object
-                // built by createParcel() has no UUID — it is normally assigned inside
-                // nameAndRegister(). In the PlayerParcel→CitizenParcel conversion path,
-                // claimWithinZone() copies this ID via citizenParcel.setId(getId()), so
-                // nameAndRegister() on the CitizenParcel sees a non-null ID and uses it
-                // rather than generating a fresh one. findByParcelId() in the success
-                // branch below can then resolve the registered CitizenParcel correctly
-                // for fireworks color and celebration type.
-                if (parcel.getId() == null) {
-                    parcel.setId(UUID.randomUUID());
-                }
-
-                ClaimResult claimResult = registryParcel.map(parentParcel -> parcel.handleEmbeddedClaim(context.getLevel(), parentParcel)).orElseGet(() -> parcel.handleClaim(context.getLevel()));
-
-                if (claimResult.isSuccess()) {
-                    /*
-                     * Re-resolve the registered parcel by ID. The local `parcel` variable is the
-                     * transient pre-claim object built from the deed item; in the normal claim path
-                     * it matches the registered parcel, but in the PlayerParcel→CitizenParcel
-                     * conversion (PlayerParcel.claimWithinZone) and the relinquished-Citizen reclaim
-                     * (transferParcelOwnership) paths, the registered parcel is a different object
-                     * with a different type and estate. Reading celebration data off the stale local
-                     * caused PlayerDeed→Citizen conversions to fire green Player fireworks instead
-                     * of purple Citizen fireworks. The parcel UUID is stable across both conversion
-                     * paths, so findByParcelId() is the right key.
-                     */
-//                         Parcel registeredParcel = ParcelRegistry.findByParcelId(parcel.getId()).orElse(parcel);
-                    Parcel registeredParcel = ParcelRegistry.findByParcelId(parcel.getId())
-                            .or(() -> Optional.ofNullable(foundationStoneBlockEntity.getParcelId())
-                                    .flatMap(ParcelRegistry::findByParcelId))
-                            .orElse(parcel);
-
-                    // register user name
-                    PlayerRegistry.register(context.getPlayer().getUUID(), context.getPlayer().getScoreboardName());
-
-                    PersistedData savedData = PersistedData.get(context.getLevel());
-                    if (savedData != null) {
-                        savedData.setDirty();
-                    }
-
-                    // if creative force removal of item
-                    if (context.getPlayer().isCreative()) {
-                        context.getPlayer().setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                    } else {
-                        context.getItemInHand().shrink(1);
-                    }
-
-                    // remove the foundation stone
-                    blockEntity.getLevel().setBlock(context.getClickedPos(), Blocks.AIR.defaultBlockState(), 3);
-
-                    // Celebrate the claim — perimeter particle wave on the claiming player's client only
-                    if (context.getPlayer() instanceof ServerPlayer serverPlayer
-                            && context.getLevel() instanceof ServerLevel) {
-                        CMLNetwork.sendClaimCelebration(serverPlayer, registeredParcel, context.getClickedPos());
-                    }
-
-                    if (context.getLevel() instanceof ServerLevel serverLevel) {
-                        CelebrationHelper.spawnFireworks(serverLevel, registeredParcel);
-                    }
-
-                    PlayerMessageHelper.sendSuccess(context.getPlayer(),
-                            "deed.claim.success",
-                            "deed.claim.success.detail",
-                            registeredParcel.getMinCoords().toShortString(),
-                            ModUtil.getSize(registeredParcel.getBox()).toShortString());
-
-                    if (claimResult == ClaimResult.SUCCESS_WITH_WARNINGS) {
-                        PlayerMessageHelper.sendWarning(context.getPlayer(), "deed.claim.structure_warning");
-                    }
-                }
-                else {
-                    switch (claimResult) {
-                        case STRUCTURE_DENIED -> {
-                            PlayerMessageHelper.sendFailure(context.getPlayer(),
-                                    "deed.claim.structure_denied");
-                        }
-                        case INTERSECTS -> {
-                            PlayerMessageHelper.sendFailure(context.getPlayer(),
-                                    "deed.claim.intersects");
-                        }
-                        case INSUFFICIENT_SIZE -> {
-                            PlayerMessageHelper.sendFailure(context.getPlayer(),
-                                    "deed.claim.insufficient_size",
-                                    "deed.claim.insufficient_size.detail",
-                                    parcel.getSize(),
-                                    ModUtil.getSize(((FoundationStoneBlockEntity) blockEntity).getRelativeBox()).toShortString());
-                        }
-                        default -> {
-                            PlayerMessageHelper.sendFailure(context.getPlayer(),
-                                    "deed.claim.unable_to_claim",
-                                    "deed.claim.unable_to_claim.detail",
-                                    parcel.getMinCoords().toShortString(),
-                                    ModUtil.getSize(parcel.getBox()).toShortString());
-                        }
-                    }
-
-                }
-                return claimResult.isSuccess()  ? InteractionResult.CONSUME : InteractionResult.FAIL;
-            }
-        }
-        else {
-            /*
-             * place foundation stone
-             */
-            Block foundationStone = getFoundationStone();
-            if (foundationStone == null) {
-                PlayerMessageHelper.sendFailure(context.getPlayer(), "foundation_stone.unable_to_locate");
-                ClaimMyLand.LOGGER.warn("unable to location foundation stone for deed -> {}", parcel.getDeedId());
-                return InteractionResult.FAIL;
-            }
-
-            // validate size of Deed's dimensions
-            // an Ops or mod could create a Deed via NBT with wrong values
-            Box size = getSize(context.getItemInHand().getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
-            if (size.getSize().getX() < 2 || size.getSize().getY() < 2 || size.getSize().getZ() < 2) {
-                PlayerMessageHelper.sendFailure(context.getPlayer(), "deed.too_small");
-                return InteractionResult.FAIL;
-            }
-
-            BlockPlaceContext placeContext = new BlockPlaceContext(context);
-            ICoords placeTargetCoords = Coords.of(placeContext.getClickedPos());
-
-            PlacementResult placement = parcel.canPlaceAt(context.getLevel(), placeTargetCoords);
-            if (!placement.isSuccess()) {
-                PlayerMessageHelper.sendFailure(context.getPlayer(), placementLangKey(placement));
-                return InteractionResult.FAIL;
-            }
-
-            Optional<Parcel> existing = ParcelRegistry.findLeastSignificant(placeTargetCoords, dimId.toString());
-            if (existing.isPresent() && isTooSmallToReclaim(parcel, existing.get(), context.getPlayer())) {
-                return InteractionResult.FAIL;
-            }
-
-            boolean placed = placeBlock(placeContext, foundationStone.defaultBlockState());
-            return placed ? InteractionResult.SUCCESS : InteractionResult.FAIL;
-        }
-        return super.useOn(context);
-    }
-
-    /**
-     * Maps a {@link PlacementResult} failure value to its lang key. SUCCESS is
-     * not handled — callers must check {@code result.isSuccess()} first.
-     */
-    private static String placementLangKey(PlacementResult result) {
-        return switch (result) {
-            case OUTSIDE_WORLD        -> "deed.place.outside_world";
-            case NATION_CLOSED        -> "deed.place.nation_closed";
-            case NATION_BLACKLISTED   -> "deed.place.nation_blacklisted";
-            case OUTSIDE_VALID_PARENT -> "deed.place.outside_valid_parent";
-            case INVALID_PARENT_TYPE  -> "deed.place.invalid_parent_type";
-            case ACCESS_DENIED        -> "deed.place.access_denied";
-            case UNKNOWN_FAILURE      -> "deed.place.failure";
-            case SUCCESS              -> throw new IllegalArgumentException(
-                    "placementLangKey called with SUCCESS");
+    public static ClaimRequest.Tool toolFor(ParcelType type) {
+        return switch (type) {
+            case NATION -> ClaimRequest.Tool.NATION_DEED;
+            case CITIZEN -> ClaimRequest.Tool.CITIZEN_DEED;
+            default -> ClaimRequest.Tool.PERSONAL_DEED;
         };
     }
 
-    private static boolean isRelinquishedCitizen(Parcel parcel) {
-        return parcel.isCitizen() && parcel.getEstate().isRelinquished();
+    // ------------------------------------------------------------------ what is written on it
+
+    private static CompoundTag getTag(ItemStack deed) {
+        return deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
     }
 
-    /**
-     * A relinquished Citizen parcel can only be reclaimed with a deed of the same or a greater volume.
-     * Tells the player if the deed is too small.
-     *
-     * @param deedParcel the parcel created from the deed. it must still have the size of the deed
-     * @param existing the parcel at the position of the foundation stone
-     */
-    private static boolean isTooSmallToReclaim(Parcel deedParcel, Parcel existing, Player player) {
-        if (!isRelinquishedCitizen(existing) || deedParcel.getArea() >= existing.getArea()) {
-            return false;
+    private static UUID getId(CompoundTag tag, String key) {
+        return tag.hasUUID(key) ? tag.getUUID(key) : null;
+    }
+
+    public Box getSize(ItemStack deed) {
+        CompoundTag tag = getTag(deed);
+        return tag.contains(SIZE) ? Box.load(tag.getCompound(SIZE)) : defaultSize;
+    }
+
+    private DeedBudget getBudget(ItemStack deed, Level level) {
+        ICoords size = ModUtil.getSize(getSize(deed));
+        return DeedBudget.fixed(size.getX(), parcelType == ParcelType.NATION ? level.getHeight() : size.getY(),
+                size.getZ());
+    }
+
+    // ------------------------------------------------------------------ using it
+
+    /** The first use places a stone and shows the border. The second one, on the stone, claims the land. */
+    @Override
+    public @NotNull InteractionResult useOn(@NotNull UseOnContext context) {
+        if (!(context.getLevel() instanceof ServerLevel level) || !(context.getPlayer() instanceof ServerPlayer player)) {
+            return InteractionResult.SUCCESS;
         }
-        PlayerMessageHelper.sendFailure(player,
-                "deed.claim.insufficient_size",
-                "deed.claim.insufficient_size.detail",
-                ModUtil.getSize(deedParcel.getSize()).toShortString(),
-                ModUtil.getSize(existing.getSize()).toShortString());
-        return true;
-    }
-
-    protected void applyWorldPosition(Parcel parcel, FoundationStoneBlockEntity fbe) {
-        Box parcelBox = fbe.getAbsoluteBox();
-        parcel.setCoords(parcelBox.getMinCoords());
-        parcel.setSize(new Box(
-                Coords.of(0, 0, 0),
-                Coords.of(
-                        parcelBox.getMaxCoords().getX() - parcelBox.getMinCoords().getX(),
-                        parcelBox.getMaxCoords().getY() - parcelBox.getMinCoords().getY(),
-                        parcelBox.getMaxCoords().getZ() - parcelBox.getMinCoords().getZ()
-                )
-        ));
-    }
-
-    /**
-     *
-     * @return
-     */
-    public abstract Block getFoundationStone();
-
-    /**
-     *
-     * @param context
-     * @param state
-     * @return
-     */
-    protected boolean placeBlock(@NotNull BlockPlaceContext context, BlockState state) {
-        if (context.getLevel().isClientSide()) {
-            return true;
+        ItemStack deed = context.getItemInHand();
+        CompoundTag tag = getTag(deed);
+        if (Claims.isExcluded(Claims.dimension(level))) {
+            return refuse(player, Outcome.refused(Refusal.EXCLUDED_DIMENSION));
         }
+        if (tag.hasUUID(OWNER_ID) && !tag.getUUID(OWNER_ID).equals(player.getUUID())) {
+            PlayerMessageHelper.sendFailure(player, "deed.not_owner");
+            return InteractionResult.FAIL;
+        }
+        if (parcelType == ParcelType.CITIZEN && Claims.service().nation(getId(tag, NATION_ESTATE_ID)).isEmpty()) {
+            PlayerMessageHelper.sendFailure(player, "citizen_deed.invalid");
+            return InteractionResult.FAIL;
+        }
+        // an op or another mod could have written anything on it
+        ICoords size = ModUtil.getSize(getSize(deed));
+        if (size.getX() < 2 || size.getY() < 2 && parcelType != ParcelType.NATION || size.getZ() < 2) {
+            PlayerMessageHelper.sendFailure(player, "deed.too_small");
+            return InteractionResult.FAIL;
+        }
+        if (level.getBlockEntity(context.getClickedPos()) instanceof FoundationStoneBlockEntity stone
+                && level.getBlockState(context.getClickedPos()).is(getFoundationStone())) {
+            return claim(level, player, context.getHand(), deed, stone);
+        }
+        return placeStone(level, player, deed, new BlockPlaceContext(context));
+    }
 
-        // get the target position
-        BlockPos targetPos = context.getClickedPos();
-        BlockContext blockContext = new BlockContext(context.getLevel(), targetPos);
-        if (blockContext.isAir() || blockContext.isReplaceable()) {
-            CompoundTag tag = context.getItemInHand().getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+    private static InteractionResult refuse(Player player, Outcome outcome) {
+        ClaimMessages.refuse(player, "deed.cannot_place_here", outcome);
+        return InteractionResult.FAIL;
+    }
 
-            // get the size
-            Box size = getSize(tag);
+    private ClaimRequest requestFor(ItemStack deed, Player player, Parcel land) {
+        return new ClaimRequest(player.getUUID(), toolFor(parcelType), getId(getTag(deed), NATION_ESTATE_ID),
+                Claims.isOperator(player), land);
+    }
 
-            if (!validateWorldPlacement(context.getLevel(), targetPos, size, context.getPlayer())) {
-                return false;
+    /** A citizen parcel that its owner has given up, and that a deed can take over. */
+    private static Optional<Holding> findRelinquished(Level level, BlockPos pos) {
+        return Claims.at(level, pos).filter(holding -> holding.estate().relinquished());
+    }
+
+    // ------------------------------------------------------------------ the first use
+
+    private InteractionResult placeStone(ServerLevel level, ServerPlayer player, ItemStack deed,
+                                         BlockPlaceContext context) {
+        BlockPos pos = context.getClickedPos();
+        if (!context.canPlace()) {
+            return InteractionResult.FAIL;
+        }
+        Optional<Holding> relinquished = findRelinquished(level, pos);
+        if (relinquished.isPresent()) {
+            Outcome outcome = Claims.service().tryReclaim(relinquished.get().estate().id(),
+                    requestFor(deed, player, relinquished.get().parcel().withBudget(getBudget(deed, level))));
+            if (!outcome.isOk()) {
+                return refuseReclaim(player, deed, relinquished.get().parcel(), outcome);
             }
-
-            // get the old stone coords if any
-            ICoords oldFoundationStoneCoords = getPreviousCoords(context.getLevel(), tag);
-
-            /*
-             * TEMP - for some reason getStateForPlacement() is not being called on the block,
-             * so have to setup the facing value here.
-             */
-            state = state.setValue(FoundationStone.FACING, context.getHorizontalDirection().getOpposite());
-            /*
-             * add the foundation stone to the world
-             */
-            boolean result = context.getLevel().setBlock(targetPos, state, 3);//26);
-            if (result) {
-                // if successful handle post placement
-                handleBlockPlaced(context.getLevel(), targetPos, context.getPlayer(), context.getItemInHand(), oldFoundationStoneCoords);
-            }
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     *
-     * @param level
-     * @param pos
-     * @param player
-     * @param deed
-     * @param previousCoords
-     */
-    protected void handleBlockPlaced(Level level, BlockPos pos, Player player, ItemStack deed, ICoords previousCoords) {
-        FoundationStoneBlockEntity blockEntity = (FoundationStoneBlockEntity) level.getBlockEntity(pos);
-        if (blockEntity != null) {
-            populateFoundationStone(blockEntity, deed, pos, player);
-            if (previousCoords != Coords.EMPTY) {
-                removePreviousLocation(level, deed, previousCoords);
-            }
-            storeCurrentLocation(level, deed, Coords.of(pos));
-            blockEntity.placeParcelBorder((ServerPlayer) player);
-        }
-    }
-//    protected void handleBlockPlaced(Level level, BlockPos pos, Player player, ItemStack deed, ICoords previousCoords) {
-//        // get the block entity
-//        FoundationStoneBlockEntity blockEntity = (FoundationStoneBlockEntity) level.getBlockEntity(pos);
-//        if (blockEntity != null) {
-//
-//            // update data from deed or existing parcel
-//            populateFoundationStone(blockEntity, deed, pos, player);
-//
-//            //check if there is a stored position of foundation stone.
-//            if (previousCoords != Coords.EMPTY) {
-//                removePreviousLocation(level, deed, previousCoords);
-//            }
-//
-//            // store position of new foundation stone
-//            storeCurrentLocation(level, deed, Coords.of(pos));
-//
-//            /*
-//             * NOTE foundation stone is non-craftable nor in the crafting tab
-//             * so need to initiate the borders manually.
-//             */
-//            // place border blocks
-//            blockEntity.placeParcelBorder((ServerPlayer) player);
-////            blockEntity.placeParcelHorizontalArea();
-//        }
-//    }
-
-    /**
-     *
-     * @param level
-     * @param tag
-     * @return
-     */
-    protected ICoords getPreviousCoords(Level level, CompoundTag tag) {
-        // get the previous coords from tag if they exist
-        ICoords coords = Coords.EMPTY;
-        if (tag.contains("pos")) {
-            CompoundTag posTag = tag.getCompound("pos");
-            coords = Coords.EMPTY.load(posTag);
-        }
-
-        /*
-         * check if deed has old info. ie foundation stone was destroyed by player
-         * instead of destroy by using the deed somewhere else.
-         */
-        // get the old block entity if exists
-        BlockEntity oldBlockEntity = level.getBlockEntity(coords.toPos());
-        if (!(oldBlockEntity instanceof FoundationStoneBlockEntity)){
-            // clean deed as a stone doesn't exist at pos
-            tag.remove("pos");
-            // reset pos to empty ie there isn't an old foundation stone position.
-            coords = Coords.EMPTY;
-        }
-
-        return coords;
-    }
-
-    protected void populateFoundationStone(FoundationStoneBlockEntity blockEntity, ItemStack deed, BlockPos pos, Player player) {
-        // default behaviour
-        CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        Box size = getSize(tag);
-
-        // create IDs on first use
-        if (!tag.contains(PARCEL_ID)) {
-            tag.putUUID(PARCEL_ID, UUID.randomUUID());
-        }
-        if (!tag.contains(DEED_ID)) {
-            tag.putUUID(DEED_ID, UUID.randomUUID());
-        }
-
-        // transfer properties to block entity
-        blockEntity.setParcelId(tag.contains(PARCEL_ID) ? tag.getUUID(PARCEL_ID) : null);
-        blockEntity.setDeedId(tag.contains(DEED_ID) ? tag.getUUID(DEED_ID) : null);
-        blockEntity.setOwnerId(tag.contains(OWNER_ID) ? tag.getUUID(OWNER_ID) : player.getUUID());
-
-        // TODO update to use getParcelType()
-        String parcelType;
-        if (tag.contains(PARCEL_TYPE)) {
-            parcelType = tag.getString(PARCEL_TYPE);
         } else {
-            parcelType = ((Deed) deed.getItem()).getParcelType().getSerializedName();
+            // only where the stone stands. The rest may still overlap others, which the preview shows in red
+            Parcel here = new Parcel(UUID.randomUUID(), null, Claims.dimension(level),
+                    new RectFootprint(pos.getX(), pos.getZ(), 1, 1), pos.getY(), pos.getY(), DeedBudget.fixed(1, 1, 1));
+            Outcome outcome = Claims.service().tryLand(requestFor(deed, player, here));
+            if (outcome.refusal() != null && outcome.reason().orElse(null) != Reason.TOO_CLOSE) {
+                return refuse(player, outcome);
+            }
         }
 
-        // update deed item properties
-        deed.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        CompoundTag tag = getTag(deed);
+        UUID deedId = tag.hasUUID(DEED_ID) ? tag.getUUID(DEED_ID) : UUID.randomUUID();
+        // a copied deed has the ID of a parcel that exists by now
+        UUID parcelId = tag.hasUUID(PARCEL_ID) && Claims.store().parcel(tag.getUUID(PARCEL_ID)).isEmpty()
+                ? tag.getUUID(PARCEL_ID) : UUID.randomUUID();
+        BlockPos oldPos = tag.contains(POS) ? Coords.EMPTY.load(tag.getCompound(POS)).toPos() : null;
 
-        blockEntity.setParcelType(parcelType);
-        blockEntity.setCoords(new Coords(pos));
-        blockEntity.setRelativeBox(size);
-        blockEntity.setExpireTime(blockEntity.getLevel().getGameTime() + Config.SERVER.borders.foundationStoneLifeSpan.get());
-    }
-
-    protected void removePreviousLocation(Level level, ItemStack deed, ICoords previousCoords) {
-        if (level.getBlockState(previousCoords.toPos()).is(getFoundationStone())) {
-            /*
-             * destroy old foundationStone
-             */
-            level.destroyBlock(previousCoords.toPos(), false);
-            // remove old pos
-            CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-            tag.remove("pos");
-            deed.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        level.setBlock(pos, getFoundationStone().defaultBlockState()
+                .setValue(FoundationStone.FACING, context.getHorizontalDirection().getOpposite()), Block.UPDATE_ALL);
+        if (!(level.getBlockEntity(pos) instanceof FoundationStoneBlockEntity stone)) {
+            return InteractionResult.FAIL;
         }
-    }
-
-    protected void storeCurrentLocation(Level level, ItemStack deed, ICoords coords) {
-        CompoundTag posTag = new CompoundTag();
-        CompoundTag tag = deed.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        tag.put("pos", coords.save(posTag));
+        stone.setDeedId(deedId);
+        stone.setParcelId(parcelId);
+        stone.setNationEstateId(getId(tag, NATION_ESTATE_ID));
+        stone.setOwnerId(player.getUUID());
+        stone.setPlacingPlayerId(player.getUUID());
+        stone.setParcelType(parcelType.getSerializedName());
+        stone.setExpireTime(level.getGameTime() + Config.SERVER.borders.foundationStoneLifeSpan.get());
+        setLand(stone, Coords.of(pos), getSize(deed));
+        relinquished.ifPresent(holding -> setLand(stone, holding.parcel()));
+        if (relinquished.isEmpty()) {
+            Outcome outcome = Claims.service().tryLand(requestFor(deed, player, stone.getLand()));
+            if (outcome.problems().stream().anyMatch(problem -> NEVER.contains(problem.reason()))) {
+                level.removeBlock(pos, false);
+                return refuse(player, outcome);
+            }
+        }
+        stone.setChanged();
+        if (oldPos != null && !oldPos.equals(pos) && level.isLoaded(oldPos)
+                && level.getBlockEntity(oldPos) instanceof FoundationStoneBlockEntity old && deedId.equals(old.getDeedId())) {
+            level.removeBlock(oldPos, false);
+        }
+        tag.putUUID(DEED_ID, deedId);
+        tag.putUUID(PARCEL_ID, parcelId);
+        tag.put(POS, Coords.of(pos).save(new CompoundTag()));
         deed.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        stone.showBorder();
+        return InteractionResult.SUCCESS;
     }
 
-    /**
-     * the dimensions of the deed/parcel
-     * @param tag
-     * @return
-     */
-    public Box getSize(CompoundTag tag) {
-        Box size = Box.EMPTY;
-        if (tag.contains(SIZE)) {
-            CompoundTag sizeTag = tag.getCompound(SIZE);
-            size = Box.load(sizeTag);
+    private void setLand(FoundationStoneBlockEntity stone, ICoords coords, Box size) {
+        Level level = stone.getLevel();
+        stone.setCoords(coords);
+        // a nation takes the full height of the world, wherever its stone stands
+        stone.setRelativeBox(parcelType != ParcelType.NATION ? size : new Box(
+                size.getMinCoords().withY(level.getMinBuildHeight() - coords.getY()),
+                size.getMaxCoords().withY(level.getMaxBuildHeight() - 1 - coords.getY())));
+    }
+
+    /** The land of a parcel that exists already. The stone may stand anywhere in it. */
+    private static void setLand(FoundationStoneBlockEntity stone, Parcel parcel) {
+        Bounds bounds = parcel.footprint().bounds();
+        boolean isCentered = Config.SERVER.general.foundationStoneCentered.get();
+        stone.setParcelId(parcel.id());
+        stone.setCoords(Coords.of(bounds.minX() + (isCentered ? bounds.width() / 2 : 0), parcel.minY(),
+                bounds.minZ() + (isCentered ? bounds.length() / 2 : 0)));
+        stone.setRelativeBox(DeedFactory.toBox(bounds.width(), parcel.height(), bounds.length()));
+    }
+
+    // ------------------------------------------------------------------ the second use
+
+    private InteractionResult claim(ServerLevel level, ServerPlayer player, InteractionHand hand, ItemStack deed,
+                                    FoundationStoneBlockEntity stone) {
+        if (!Objects.equals(stone.getDeedId(), getId(getTag(deed), DEED_ID))) {
+            PlayerMessageHelper.sendFailure(player, "foundation_stone.incorrect_deed");
+            return InteractionResult.FAIL;
+        }
+        BlockPos pos = stone.getBlockPos();
+        Optional<Holding> relinquished = findRelinquished(level, pos);
+        Parcel land = relinquished.map(holding -> holding.parcel().withBudget(getBudget(deed, level)))
+                .orElseGet(stone::getLand);
+        ClaimRequest request = requestFor(deed, player, land);
+        Outcome outcome = relinquished.isPresent()
+                ? Claims.service().reclaim(relinquished.get().estate().id(), request) : Claims.service().claim(request);
+        if (!outcome.isOk()) {
+            if (relinquished.isPresent()) {
+                return refuseReclaim(player, deed, land, outcome);
+            }
+            if (outcome.refusal() == Refusal.STRUCTURE) {
+                PlayerMessageHelper.sendFailure(player, "deed.claim.structure_denied");
+            } else {
+                ClaimMessages.refuse(player, "deed.claim.unable_to_claim", outcome);
+            }
+            return InteractionResult.FAIL;
+        }
+
+        if (player.isCreative()) {
+            player.setItemInHand(hand, ItemStack.EMPTY);
         } else {
-            size = DEFAULT_SIZE;
+            deed.shrink(1);
         }
-        return size;
+        level.removeBlock(pos, false);
+        CMLNetwork.sendClaimCelebration(player, land, pos);
+        CelebrationHelper.spawnFireworks(level, outcome.estate().type(), land);
+        PlayerMessageHelper.sendSuccess(player, "deed.claim.success", "deed.claim.success.detail",
+                Coords.of(land.footprint().bounds().minX(), land.minY(), land.footprint().bounds().minZ()).toShortString(),
+                sizeOf(land).toShortString());
+        if (outcome.warning()) {
+            PlayerMessageHelper.sendWarning(player, "deed.claim.structure_warning");
+        }
+        return InteractionResult.CONSUME;
     }
+
+    private InteractionResult refuseReclaim(Player player, ItemStack deed, Parcel parcel, Outcome outcome) {
+        if (outcome.reason().orElse(null) != Reason.DEED_TOO_SMALL) {
+            ClaimMessages.refuse(player, "deed.claim.unable_to_claim", outcome);
+        } else {
+            PlayerMessageHelper.sendFailure(player, "deed.claim.insufficient_size", "deed.claim.insufficient_size.detail",
+                    ModUtil.getSize(getSize(deed)).toShortString(), sizeOf(parcel).toShortString());
+        }
+        return InteractionResult.FAIL;
+    }
+
+    private static ICoords sizeOf(Parcel parcel) {
+        Bounds bounds = parcel.footprint().bounds();
+        return Coords.of(bounds.width(), parcel.height(), bounds.length());
+    }
+
+    // ------------------------------------------------------------------ tooltip
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
@@ -685,14 +352,11 @@ public abstract class Deed extends Item {
     public void appendDetailsHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable(LangUtil.tooltip("deed.type"), ChatFormatting.BLUE + getParcelType().name())); //stack.getTag().getString(Deed.PARCEL_TYPE)));
 
-        CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        if (tag.contains(Deed.SIZE)) {
-            appendSizeHoverText(stack, level, tooltip, flag);
-        }
+        appendSizeHoverText(stack, level, tooltip, flag);
     }
 
     public void appendSizeHoverText(ItemStack stack, Level world, List<Component> tooltip, TooltipFlag flag) {
-        Box size = getSize(stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
+        Box size = getSize(stack);
         tooltip.add(Component.translatable(LangUtil.tooltip("deed.size"), ChatFormatting.BLUE + ModUtil.getSize(size).toShortString()));
         tooltip.add(Component.literal(LangUtil.INDENT2).append(Component.literal("X: ").append(Component.literal(String.valueOf(size.getMaxCoords().getX() - size.getMinCoords().getX() + 1)).withStyle(ChatFormatting.AQUA))));
         tooltip.add(Component.literal(LangUtil.INDENT2).append(Component.literal("Up: ").append(Component.literal(String.valueOf(size.getMaxCoords().getY()+1)).withStyle(ChatFormatting.AQUA))));
@@ -709,14 +373,5 @@ public abstract class Deed extends Item {
                     .append(Component.translatable(s)).withStyle(ChatFormatting.DARK_PURPLE).withStyle(ChatFormatting.ITALIC));
         }
         tooltip.add(Component.literal(LangUtil.NEWLINE));
-    }
-
-
-    public ParcelType getParcelType() {
-        return parcelType;
-    }
-
-    public void setParcelType(ParcelType type) {
-        this.parcelType = type;
     }
 }

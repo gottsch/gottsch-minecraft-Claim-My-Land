@@ -21,421 +21,72 @@ package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.NationEstate;
-import mod.gottsch.neo.claimmyland.core.parcel.NationalizedParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.players.PlayerList;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
 /**
  * @author by Mark Gottschling on 2/17/2026
  */
 public interface SubCommand {
-    static final String ACCESS_TYPE ="access_type" ;
-    static final String ADD = "add";
-    static final String AUTO = "auto";
-    static final String BLOCK = "block";
-    static final String BLOCK_NAME = "block_name";
-    static final String BY_OWNER = "by_owner";
-    static final String CITIZEN_ESTATE_NAME = "citizen_estate_name";
-    static final String DEMOLISH = "demolish";
-    static final String DETAILS = "details";
-    static final String ENTITY = "entity";
-    static final String ENTITIES = "entities";
-    static final String ESTATE_NAME = "estate_name";
-    static final String FRIEND_NAME = "friend_name";
-    static final String FRIENDS = "friends";
-    static final String ITEM = "item";
-    static final String ITEM_NAME = "item_name";
-    static final String ITEM_TAG = "item_tag";
-    static final String LIST = "list";
-    static final String NATION_NAME = "nation_name";
-    static final String NEW = "new";
-    static final String NEW_NAME = "new_name";
-    static final String NEW_OWNER_NAME = "new_owner_name";
-    static final String OWNER_NAME = "owner_name";
-    static final String OTHER_ESTATE_NAME = "other_estate_name";
-    static final String PARCEL_NAME = "parcel_name";
-    static final String POS = "pos";
-    static final String RELINQUISH = "relinquish";
-    static final String REMOVE = "remove";
-    static final String RENAME = "rename";
-    static final String TAG_NAME = "tag_name";
-    static final String CLEAR = "clear";
-    static final String CONFIRM = "confirm";
-    static final String FILENAME = "filename";
-    static final String LOAD = "load";
-    static final String TRANSFER = "transfer";
-    static final String ZONE_ESTATE_NAME = "zone_estate_name";
+    String ADD = "add";
+    String BY_OWNER = "by_owner";
+    String CITIZEN_ESTATE_NAME = "citizen_estate_name";
+    String CLEAR = "clear";
+    String CONFIRM = "confirm";
+    String DEMOLISH = "demolish";
+    String DETAILS = "details";
+    String ESTATE_NAME = "estate_name";
+    String FILENAME = "filename";
+    String LIST = "list";
+    String LOAD = "load";
+    String NATION_NAME = "nation_name";
+    String NEW = "new";
+    String NEW_NAME = "new_name";
+    String NEW_OWNER_NAME = "new_owner_name";
+    String OTHER_ESTATE_NAME = "other_estate_name";
+    String OWNER_NAME = "owner_name";
+    String PARCEL_NAME = "parcel_name";
+    String PLAYER_NAME = "player_name";
+    String POS = "pos";
+    String RELINQUISH = "relinquish";
+    String REMOVE = "remove";
+    String RENAME = "rename";
+    String TRANSFER = "transfer";
+    String VALUE = "value";
+    String ZONE_ESTATE_NAME = "zone_estate_name";
 
-    LiteralArgumentBuilder<CommandSourceStack> build();
+    LiteralArgumentBuilder<CommandSourceStack> build(Whose whose);
 
-    LiteralArgumentBuilder<CommandSourceStack> buildOps();
+    // ------------------------------------------------------------------ arguments
 
-    static final SuggestionProvider<CommandSourceStack> PLAYER_NAMES = (source, builder) -> {
-        List<String> names = source.getSource().getLevel().getServer().getPlayerList().getPlayers().stream().map(p -> p.getName().getString()).toList();
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_CURRENT_FRIENDS_NAMES = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-
-        List<String> list = new ArrayList<>();
-        if (ownerUuid.isPresent()) {
-            Optional<Set<UUID>> friendsUuids = getFriendsWhitelist(source.getSource(), ownerUuid.get(), estateName);
-            friendsUuids.ifPresent(uuids -> uuids.forEach(uuid -> {
-                Optional<String> name = CommandHelper.getPlayerName(source.getSource(), uuid);
-                name.ifPresent(list::add);
-            }));
-        }
-        return SharedSuggestionProvider.suggest(list, builder);
-    };
-
-    /*
-     * names of owners of estates
-     */
-    static final SuggestionProvider<CommandSourceStack> OPS_ESTATE_OWNER_NAMES = (source, builder) -> {
-        PlayerList playerList = source.getSource().getServer().getPlayerList();
-        List<String> names = EstateRegistry.getOwnerIds().stream().map(id -> {
-            // TODO get offline player or use registry
-            ServerPlayer player = playerList.getPlayer(id);
-            return player != null ? player.getName().getString() : "";
-        }).toList();
-
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_OWNER_NAMES = (source, builder) -> {
-        // TODO get every owner from the ParcelRegistry
-        // TODO get every register parcel owner and get the names - merge with online players
-        PlayerList playerList = source.getSource().getServer().getPlayerList();
-        List<String> names = ParcelRegistry.getOwnerIds().stream().map(id -> {
-            ServerPlayer player = playerList.getPlayer(id);
-            return player != null ? player.getName().getString() : "";
-        }).toList();
-
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    /*
-     * names of estates by owner
-     */
-    static final SuggestionProvider<CommandSourceStack> OPS_OWNER_ESTATE_NAMES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        List<String> estates = new ArrayList<>();
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (playerUuid.isPresent()) {
-            estates = EstateRegistry.findByOwner(playerUuid.get()).stream()
-                    .map(Estate::getName)
-                    .map(StringArgumentType::escapeIfRequired)
-                    .toList();
-        }
-        return SharedSuggestionProvider.suggest(estates, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_OWNER_ESTATE_NAMES_MINUS_SELF = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        String primaryEstateName = StringArgumentType.getString(source, ESTATE_NAME);
-        List<String> estates = new ArrayList<>();
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (playerUuid.isPresent()) {
-            estates = EstateRegistry.findByOwner(playerUuid.get()).stream()
-                    .map(Estate::getName)
-                    .filter(name -> !name.equalsIgnoreCase(primaryEstateName))
-                    .map(StringArgumentType::escapeIfRequired)
-                    .toList();
-        }
-        return SharedSuggestionProvider.suggest(estates, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OPS_OWNER_NATION_ESTATE_NAMES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-
-        List<String> names = new ArrayList<>();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            names = EstateRegistry.findByOwner(ownerUuid.get()).stream()
-                    .filter(estate -> estate instanceof NationEstate)
-                    .map((Estate::getName))
-                    .map(StringArgumentType::escapeIfRequired)
-                    .toList();
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OPS_OWNER_ESTATE_NATION_NAMES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-
-        Set<String> names = new HashSet<>();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            names = ParcelRegistry.findByOwner(ownerUuid.get()).stream()
-                    .filter(parcel -> parcel instanceof NationalizedParcel)
-                    .map(parcel -> (NationalizedParcel) parcel)
-                    .map(nationalizedParcel -> nationalizedParcel.getNationEstate().getName())
-                    .map(StringArgumentType::escapeIfRequired)
-                    .collect(Collectors.toSet());
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    public static final SuggestionProvider<CommandSourceStack>
-            OPS_OWNER_CITIZEN_ESTATE_NAMES = (source, builder) -> {
-        String nationName = StringArgumentType.getString(source, NATION_NAME);
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-
-        Set<String> names = new HashSet<>();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            names = ParcelRegistry.findByOwner(ownerUuid.get()).stream()
-                    .filter(parcel -> parcel.getType() == ParcelType.CITIZEN)
-                    .map(parcel -> (NationalizedParcel) parcel)
-                    .filter(nationalizedParcel -> nationalizedParcel.getNationEstate().getName().equalsIgnoreCase(nationName))
-                    .map(nationalizedParcel -> nationalizedParcel.getEstate().getName())
-                    .map(StringArgumentType::escapeIfRequired)
-                    .collect(Collectors.toSet());
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OPS_OWNER_CITIZEN_PARCEL_NAMES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        String estateName = StringArgumentType.getString(source, CITIZEN_ESTATE_NAME);
-        Set<String> names = new HashSet<>();
-
-        // TEMP log the entire parcel registry
-//        for (Parcel p : ParcelRegistry.getParcels()) {
-//            ClaimMyLand.LOGGER.debug("estate.name {} parcel.id {} .name {} .ownerId {}", p.getEstate().getName(), p.getId(), p.getName(), p.getOwnerId());
-//        }
-
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        // TEMP
-//        ClaimMyLand.LOGGER.debug("ownerUuid {}", ownerUuid.map(UUID::toString).orElseGet(() -> "null"));
-
-        if (ownerUuid.isPresent()) {
-            Optional<Estate> estate = CommandHelper.getEstateByOwner(source.getSource(), ownerUuid.get(), estateName);
-
-            if (estate.isEmpty()) {
-                return SharedSuggestionProvider.suggest(new ArrayList<>(), builder);
-            }
-
-            names = estate.get().findParcels().stream()
-                    .map(Parcel::getName)
-                    .map(StringArgumentType::escapeIfRequired)
-                    .collect(Collectors.toSet());
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_OWNER_ESTATE_PARCEL_NAMES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-
-        List<String> names = new ArrayList<>();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            Optional<Estate> estate = CommandHelper.getEstateByOwner(source.getSource(), ownerUuid.get(), estateName);
-            if (estate.isPresent()) {
-                Set<Parcel> parcels = estate.get().findParcels();
-                names = parcels.stream()
-                        .map((Parcel::getName))
-                        .map(StringArgumentType::escapeIfRequired)
-                        .toList();
-            }
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    @Deprecated
-    static final SuggestionProvider<CommandSourceStack> OPS_PARCEL_NAMES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        List<String> parcels = new ArrayList<>();
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (playerUuid.isPresent()) {
-            parcels = ParcelRegistry.findByOwner(playerUuid.get()).stream()
-                    .map(Parcel::getName)
-                    .map(StringArgumentType::escapeIfRequired)
-                    .toList();
-        }
-        return SharedSuggestionProvider.suggest(parcels, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OWNER_NATION_ESTATE_NAMES = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        List<String> names = EstateRegistry.findByOwner(owner.getUUID()).stream()
-                .filter(estate -> estate instanceof NationEstate)
-                .map((Estate::getName))
-                .map(StringArgumentType::escapeIfRequired)
-                .toList();
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OWNER_ESTATE_NATION_NAMES = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        Set<String> names = ParcelRegistry.findByOwner(owner.getUUID()).stream()
-                .filter(parcel -> parcel instanceof NationalizedParcel)
-                .map(parcel -> (NationalizedParcel) parcel)
-                .map(nationalizedParcel -> nationalizedParcel.getNationEstate().getName())
-                .map(StringArgumentType::escapeIfRequired)
-                .collect(Collectors.toSet());
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OWNER_ESTATE_NAMES = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        List<String> names = EstateRegistry.findByOwner(owner.getUUID()).stream()
-                .map(Estate::getName)
-                .map(StringArgumentType::escapeIfRequired)
-                .toList();
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OWNER_ESTATE_NAMES_MINUS_SELF = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        String primaryEstateName = StringArgumentType.getString(source, ESTATE_NAME);
-        List<String> estates = new ArrayList<>();
-
-        estates = EstateRegistry.findByOwner(owner.getUUID()).stream()
-                .map(Estate::getName)
-                .filter(name -> !name.equalsIgnoreCase(primaryEstateName))
-                .map(StringArgumentType::escapeIfRequired)
-                .toList();
-
-        return SharedSuggestionProvider.suggest(estates, builder);
-    };
-
-    public static final SuggestionProvider<CommandSourceStack>
-            OWNER_CITIZEN_ESTATE_NAMES = (source, builder) -> {
-        String nationName = StringArgumentType.getString(source, NATION_NAME);
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-
-        Set<String> names = ParcelRegistry.findByOwner(owner.getUUID()).stream()
-                .filter(parcel -> parcel.getType() == ParcelType.CITIZEN)
-                .map(parcel -> (NationalizedParcel)parcel)
-                .filter(nationalizedParcel -> nationalizedParcel.getNationEstate().getName().equalsIgnoreCase(nationName))
-                .map(nationalizedParcel -> nationalizedParcel.getEstate().getName())
-                .map(StringArgumentType::escapeIfRequired)
-                .collect(Collectors.toSet());
-
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack>
-            OWNER_CITIZEN_PARCEL_NAMES = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        String estateName = StringArgumentType.getString(source, CITIZEN_ESTATE_NAME);
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source.getSource(), owner.getUUID(), estateName);
-
-        if (estate.isEmpty()) {
-            return SharedSuggestionProvider.suggest(new ArrayList<>(), builder);
-        }
-
-        Set<String> names = estate.get().findParcels().stream()
-                .map(parcel -> parcel.getName())
-                .map(StringArgumentType::escapeIfRequired)
-                .collect(Collectors.toSet());
-
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    public static final SuggestionProvider<CommandSourceStack>
-            OWNER_ZONE_ESTATE_NAMES = (source, builder) -> {
-        String nationName = StringArgumentType.getString(source, NATION_NAME);
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-
-        Set<String> names = ParcelRegistry.findByOwner(owner.getUUID()).stream()
-                .filter(parcel -> parcel.getType() == ParcelType.ZONE)
-                .map(parcel -> (NationalizedParcel)parcel)
-                .filter(nationalizedParcel -> nationalizedParcel.getNationEstate().getName().equalsIgnoreCase(nationName))
-                .map(nationalizedParcel -> nationalizedParcel.getEstate().getName())
-                .map(StringArgumentType::escapeIfRequired)
-                .collect(Collectors.toSet());
-
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-
-    static final SuggestionProvider<CommandSourceStack> OWNER_ESTATE_PARCEL_NAMES = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source.getSource(), owner.getUUID(), estateName);
-        List<String> names = new ArrayList<>();
-        if (estate.isPresent()) {
-//            Set<Parcel> parcels = ParcelRegistry.findAllByEstateId(estate.get().getId());
-            Set<Parcel> parcels = estate.get().findParcels();
-            names = parcels.stream()
-                    .map((Parcel::getName))
-                    .map(StringArgumentType::escapeIfRequired)
-                    .toList();
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OWNER_ESTATE_PARCEL_NAMES_MORE_THAN_ONE = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source.getSource(), owner.getUUID(), estateName);
-
-        List<String> names = new ArrayList<>();
-        if (estate.isPresent()) {
-            Set<Parcel> parcels = ParcelRegistry.findAllByEstateId(estate.get().getId());
-            if (parcels.size() == 1) {
-                names.add("[cannot split an estate with a single parcel]");
-            } else {
-                names = parcels.stream()
-                        .map((Parcel::getName))
-                        .map(StringArgumentType::escapeIfRequired)
-                        .toList();
-            }
-        }
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    public static final SuggestionProvider<CommandSourceStack> OWNER_PARCEL_NAMES = (source, builder) -> {
-        ServerPlayer owner = source.getSource().getPlayerOrException();
-        List<String> names = ParcelRegistry.findByOwner(owner.getUUID()).stream()
-                .map((Parcel::getName)).toList();
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> CURRENT_FRIENDS_NAMES = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource());
-        List<String> list = new ArrayList<>();
-
-        if (ownerUuid.isPresent()) {
-            Optional<Set<UUID>> friendsUuids = getFriendsWhitelist(source.getSource(), ownerUuid.get(), estateName);
-            friendsUuids.ifPresent(uuids -> uuids.forEach(uuid -> {
-                Optional<String> name = CommandHelper.getPlayerName(source.getSource(), uuid);
-                name.ifPresent(list::add);
-            }));
-        }
-        return SharedSuggestionProvider.suggest(list, builder);
-    };
-
-    static Optional<Set<UUID>> getFriendsWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getPlayerWhitelist);
+    static RequiredArgumentBuilder<CommandSourceStack, String> text(String name) {
+        return Commands.argument(name, StringArgumentType.string());
     }
 
+    static RequiredArgumentBuilder<CommandSourceStack, String> text(
+            String name, SuggestionProvider<CommandSourceStack> suggestions) {
+        return text(name).suggests(suggestions);
+    }
+
+    static String get(CommandContext<CommandSourceStack> context, String name) {
+        return StringArgumentType.getString(context, name);
+    }
+
+    /** Everyone who is online. */
+    SuggestionProvider<CommandSourceStack> PLAYER_NAMES = (context, builder) ->
+            SharedSuggestionProvider.suggest(context.getSource().getOnlinePlayerNames(), builder);
+
+    /** Everyone who owns something. */
+    SuggestionProvider<CommandSourceStack> OWNERS = (context, builder) ->
+            Whose.suggest(builder, Claims.store().all().stream().map(Estate::ownerId)
+                    .filter(Objects::nonNull).distinct()
+                    .flatMap(id -> Claims.knownName(id).stream()));
 }

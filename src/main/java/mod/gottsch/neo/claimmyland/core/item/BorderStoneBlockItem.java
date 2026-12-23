@@ -20,18 +20,16 @@
 package mod.gottsch.neo.claimmyland.core.item;
 
 import mod.gottsch.neo.claimmyland.core.block.BorderStone;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.core.registry.ClientParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.gottschcore.block.BlockContext;
-import mod.gottsch.neo.gottschcore.spatial.Coords;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-
-import java.util.Optional;
 
 /**
  * @author Mark Gottschling on Sep 20, 2024
@@ -43,19 +41,13 @@ public class BorderStoneBlockItem extends BlockItem {
 
     @Override
     public InteractionResult place(BlockPlaceContext context) {
-        // need to check to ensure you're in an existing parcel
-        // NOTE this causes a redundant parcel registry search and
-        // prevents the block being placed outside a parcel boundary.
-        // to/change prevent this, the BlockEntity code would have to change
-        // in some way to check for non-existing parcel - results in having different
-        // code in the BorderStoneBE and the FoundationStoneBE
-        String dimension = context.getLevel().dimension().location().toString();
-        Optional<Parcel> parcel = ParcelRegistry.findLeastSignificant(Coords.of(context.getClickedPos()), dimension);
-        if (parcel.isEmpty()) {
-            return InteractionResult.FAIL;
-        } else {
-            return super.place(context);
-        }
+        // a stone outside a parcel would have no border to show
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        boolean isClaimed = level.isClientSide()
+                ? ClientParcelRegistry.findAt(pos.getX(), pos.getY(), pos.getZ(), Claims.dimension(level)).isPresent()
+                : Claims.at(level, pos).isPresent();
+        return isClaimed ? super.place(context) : InteractionResult.FAIL;
     }
 
     @Override

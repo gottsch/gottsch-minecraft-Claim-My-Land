@@ -19,7 +19,12 @@
  */
 package mod.gottsch.neo.claimmyland.core.item;
 
+import mod.gottsch.neo.claimmyland.core.claim.Bounds;
+import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.gottschcore.spatial.Box;
 import mod.gottsch.neo.gottschcore.spatial.Coords;
 import net.minecraft.core.component.DataComponents;
@@ -40,14 +45,28 @@ public class DeedFactory {
 
     private DeedFactory() {}
 
-    public static ItemStack createDeed(Class clazz, Box size) {
-        if (ModItems.PLAYER_DEED.get().getClass().equals(clazz)) {
-            return createPlayerDeed(size);
+    static Box toBox(int width, int height, int length) {
+        return new Box(Coords.of(0, 0, 0), Coords.of(width - 1, height - 1, length - 1));
+    }
+
+    /** The deed that gives a parcel back, as large as the one that claimed it. Zones and parks have none. */
+    public static ItemStack createFor(Holding holding) {
+        Estate estate = holding.estate();
+        DeedBudget budget = holding.parcel().budget();
+        Bounds bounds = holding.parcel().footprint().bounds();
+        Box size = budget.kind() == DeedBudget.Kind.FIXED ? toBox(budget.width(), budget.height(), budget.length())
+                : toBox(bounds.width(), holding.parcel().height(), bounds.length());
+        ItemStack deed = switch (estate.type()) {
+            case PERSONAL -> createPlayerDeed(size);
+            case NATION -> createNationDeed(Claims.server().overworld(), size);
+            case CITIZEN -> createCitizenDeed(size, estate.nationId(), Claims.nationName(holding));
+            case ZONE, PARK -> ItemStack.EMPTY;
+        };
+        if (!deed.isEmpty()) {
+            // so that the parcel is the same one wherever it is claimed next
+            CustomData.update(DataComponents.CUSTOM_DATA, deed, tag -> tag.putUUID(Deed.PARCEL_ID, holding.parcel().id()));
         }
-        // TODO add other types
-        else {
-            return createPlayerDeed(size);
-        }
+        return deed;
     }
 
     public static ItemStack createPlayerDeed(Box size) {

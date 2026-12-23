@@ -19,30 +19,38 @@
 
 package mod.gottsch.neo.claimmyland.core.command.helper;
 
+import mod.gottsch.neo.claimmyland.core.claim.AccessList;
 import net.minecraft.ChatFormatting;
 
 /**
  * @author by Mark Gottschling on 2/20/2026
  */
 public enum WhitelistType {
-    BLOCK("block", "blocks","BLOCK WHITELIST", ChatFormatting.DARK_GREEN),
-    BLOCK_TAG("block tag", "block_tags", "BLOCK TAG WHITELIST", ChatFormatting.DARK_GREEN),
-    ITEM("item", "items", "ITEM WHITELIST", ChatFormatting.DARK_AQUA),
-    ITEM_TAG("item tag", "item_tags", "ITEM TAG WHITELIST", ChatFormatting.DARK_AQUA),
-    FRIENDS("friends", "friends", "FRIENDS WHITELIST", ChatFormatting.YELLOW),
-    ENTITY("entity", "entities", "ENTITY WHITELIST", ChatFormatting.GOLD),
-    ENTITY_TAG("entity tag", "entity_tags", "ENTITY TAG WHITELIST", ChatFormatting.GOLD);
+    BLOCK("block", "blocks","BLOCK WHITELIST", ChatFormatting.DARK_GREEN, AccessList.BLOCKS),
+    BLOCK_TAG("block tag", "block_tags", "BLOCK TAG WHITELIST", ChatFormatting.DARK_GREEN, AccessList.BLOCK_TAGS),
+    ITEM("item", "items", "ITEM WHITELIST", ChatFormatting.DARK_AQUA, AccessList.ITEMS),
+    ITEM_TAG("item tag", "item_tags", "ITEM TAG WHITELIST", ChatFormatting.DARK_AQUA, AccessList.ITEM_TAGS),
+    FRIENDS("friends", "friends", "FRIENDS WHITELIST", ChatFormatting.YELLOW, null),
+    ENTITY("entity", "entities", "ENTITY WHITELIST", ChatFormatting.GOLD, AccessList.ENTITY_SPAWNS),
+    ENTITY_TAG("entity tag", "entity_tags", "ENTITY TAG WHITELIST", ChatFormatting.GOLD, AccessList.ENTITY_SPAWN_TAGS);
 
     private final String value;
     private final String command;
     private final String title;
     private final ChatFormatting color;
+    private final AccessList list;
 
-    WhitelistType(String value, String command, String title, ChatFormatting color) {
+    WhitelistType(String value, String command, String title, ChatFormatting color, AccessList list) {
         this.value = value;
         this.command = command;
         this.title = title;
         this.color = color;
+        this.list = list;
+    }
+
+    /** The list it stands for, or null for friends, who are players. */
+    public AccessList getList() {
+        return list;
     }
 
     public ChatFormatting getColor() {

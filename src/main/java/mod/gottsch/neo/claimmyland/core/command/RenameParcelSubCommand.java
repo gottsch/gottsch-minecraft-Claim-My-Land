@@ -19,20 +19,12 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.claimmyland.core.parcel.NationalizedParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerPlayer;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -41,105 +33,21 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/19/2026
  */
 public class RenameParcelSubCommand implements SubCommand {
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(RENAME)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_PARCEL_NAMES)
-                                .then(Commands.argument(NEW_NAME, StringArgumentType.string())
-                                        .executes(source -> {
-                                            return rename(source.getSource(),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    StringArgumentType.getString(source, PARCEL_NAME),
-                                                    StringArgumentType.getString(source, NEW_NAME));
-                                        })
-                                )
-                        )
-                );
-    }
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(RENAME)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_PARCEL_NAMES)
-                                .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                        .suggests(OPS_PARCEL_NAMES)
-                                        .then(Commands.argument(NEW_NAME, StringArgumentType.string())
-                                                .executes(source -> {
-                                                    return rename(source.getSource(),
-                                                            StringArgumentType.getString(source, OWNER_NAME),
-                                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                                            StringArgumentType.getString(source, PARCEL_NAME),
-                                                            StringArgumentType.getString(source, NEW_NAME));
-                                                })
-                                        )
-                                )
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(RENAME).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .then(SubCommand.text(PARCEL_NAME, whose.parcels(ESTATE_NAME))
+                        .then(SubCommand.text(NEW_NAME)
+                                .executes(whose.run((context, ownerId) -> rename(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME), SubCommand.get(context, PARCEL_NAME),
+                                        SubCommand.get(context, NEW_NAME))))))));
     }
 
-    public static int rename(CommandSourceStack source, String estateName, String parcelName, String newName) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return rename(source, player.getScoreboardName(), estateName, parcelName, newName);
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred renaming parcel:", e);
-            unexpectedError(source);
-            return 0;
-        }
+    private static int rename(CommandSourceStack source, UUID ownerId, String estateName, String parcelName,
+                              String newName) {
+        return withParcel(source, ownerId, estateName, parcelName, "parcel.rename.failure", holding ->
+                finish(source, Claims.service().renameParcel(Actor.player(ownerId), holding.parcel().id(), newName),
+                        "parcel.rename.failure", "parcel.rename.success"));
     }
-
-    public static int rename(CommandSourceStack source, String ownerName, String estateName, String parcelName, String newName){
-        Optional<UUID> player = getPlayerUuid(source, ownerName);
-
-        if (player.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-
-        List<Parcel> parcels = ParcelRegistry.findByOwner(player.get());
-        Optional<Parcel> optionalParcel = parcels.stream().filter(p -> p.getEstate().getName().equalsIgnoreCase(estateName)
-                && p.getName().equalsIgnoreCase(parcelName)).findFirst();
-        if (optionalParcel.isEmpty()) {
-            failure(source, "parcel.rename.failure");
-            return -1;
-        }
-
-        // ensure parcels have unique names within the same estate
-        Parcel parcel = optionalParcel.get();
-        if (ParcelRegistry.hasName(parcel, newName)) {
-            failure(source, "parcel.rename.exists.failure");
-            return -1;
-        }
-
-        // if nationalized parcel, ensure parcel name is unique within the nation
-        if (parcel instanceof NationalizedParcel nationalizedParcel) {
-            Set<Parcel> nationParcels = ParcelRegistry.findAllByNationEstateId(nationalizedParcel.getNationEstate().getId());
-            if (ParcelRegistry.hasName(nationParcels, parcel, newName)) {
-                failure(source, "parcel.rename.nation_parcel_exists.failure");
-                return -1;
-            }
-        }
-
-        // update name
-        parcel.setName(newName);
-
-        // sync up client
-        CMLNetwork.syncParcelToTrackingPlayers(source.getLevel(), parcel);
-        ServerPlayer serverPlayer = source.getLevel().getServer().getPlayerList().getPlayer(player.get());
-        if (serverPlayer != null) {
-            CMLNetwork.syncParcelToPlayer(source.getLevel(), serverPlayer, parcel);
-        }
-
-        sendSuccess(source, "parcel.rename.success");
-        save(source.getLevel());
-
-        return 1;
-    }
-
 }

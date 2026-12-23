@@ -21,67 +21,56 @@ package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import mod.gottsch.neo.claimmyland.core.item.MarkerItem;
 import mod.gottsch.neo.claimmyland.core.item.ModItems;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 
-import java.util.stream.Stream;
+import java.util.List;
+import java.util.Locale;
 
-import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.unexpectedError;
+import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
 /**
  * @author by Mark Gottschling on 3/4/2026
  */
 public class GiveSubCommand implements SubCommand {
+
     public static final String GIVE = "give";
     public static final String GIVE_ITEM = "give_item";
 
-    static final SuggestionProvider<CommandSourceStack> GIVABLE_ITEMS = (source, builder) -> {
-        return SharedSuggestionProvider.suggest(Stream.of("border_stone", "citizen_tool", "zoning_tool",
-                "iron_name_tag",
-                "gold_name_tag"), builder);
-    };
+    private static final List<String> ITEMS =
+            List.of("border_stone", "marker", "citizen_tool", "zoning_tool", "iron_name_tag", "gold_name_tag");
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
         return Commands.literal(GIVE)
                 .then(Commands.argument(GIVE_ITEM, StringArgumentType.greedyString())
-                        .suggests(GIVABLE_ITEMS)
-                        .executes(source -> {
-                            return give(source.getSource(), StringArgumentType.getString(source, GIVE_ITEM));
-                        })
-                );
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(ITEMS, builder))
+                        .executes(context -> give(context.getSource(), SubCommand.get(context, GIVE_ITEM))));
     }
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return build();
-    }
-
-    public int give(CommandSourceStack source, String giveItem) {
-        try {
-            ItemStack itemStack = switch(giveItem.toLowerCase()) {
-                case "border_stone" -> new ItemStack(ModItems.BORDER_STONE.get());
-                case "citizen_tool" -> new ItemStack(ModItems.CITIZEN_PLACEMENT_TOOL.get()); // TODO test if you are a nation owner
-                case "zoning_tool" -> new ItemStack(ModItems.ZONING_PLACEMENT_TOOL.get()); // TODO test if you are a nation owner
-                case "iron_name_tag" -> new ItemStack(ModItems.IRON_NAME_TAG.get());
-                case "gold_name_tag" -> new ItemStack(ModItems.GOLD_NAME_TAG.get());
-                default -> ItemStack.EMPTY;
-            };
-
-            if (itemStack != ItemStack.EMPTY) {
-                // attempt to add the deed item to the player inventory
-                source.getPlayerOrException().getInventory().add(itemStack);
-            }
-            return 1;
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred giving item:", e);
-            unexpectedError(source);
-            return 0;
+    private static int give(CommandSourceStack source, String name) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        ItemStack item = switch (name.toLowerCase(Locale.ROOT)) {
+            case "border_stone" -> new ItemStack(ModItems.BORDER_STONE.get());
+            // the two tools of 2.x are one marker now, which starts out set to what was asked for
+            case "marker", "zoning_tool" -> MarkerItem.create(MarkerItem.Mode.ZONE);
+            case "citizen_tool" -> MarkerItem.create(MarkerItem.Mode.CITIZEN);
+            case "iron_name_tag" -> new ItemStack(ModItems.IRON_NAME_TAG.get());
+            case "gold_name_tag" -> new ItemStack(ModItems.GOLD_NAME_TAG.get());
+            default -> ItemStack.EMPTY;
+        };
+        if (item.isEmpty()) {
+            failure(source, "give.unknown_item");
+            return FAILED;
         }
+        ItemHandlerHelper.giveItemToPlayer(player, item);
+        return DONE;
     }
 }

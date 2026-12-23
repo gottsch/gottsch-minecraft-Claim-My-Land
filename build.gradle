@@ -40,6 +40,15 @@ repositories {
             includeGroup "maven.modrinth"
         }
     }
+
+    // JUnit only
+    mavenCentral {
+        content {
+            includeGroupByRegex "org\\.junit.*"
+            includeGroup "org.opentest4j"
+            includeGroup "org.apiguardian"
+        }
+    }
 }
 
 base {
@@ -48,6 +57,14 @@ base {
 
 // Mojang ships Java 21 to end users starting in 1.20.5, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+// Tests that need a running server. They are part of the mod when it runs from here, but not of the jar.
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
 
 neoForge {
     // Specify the version of NeoForge to use.
@@ -82,6 +99,8 @@ neoForge {
         // The gametest system is also enabled by default for other run configs under the /test command.
         gameTestServer {
             type = "gameTestServer"
+            // its own world, so that no test ever touches a world of yours
+            gameDirectory = layout.buildDirectory.dir('gametest')
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -117,6 +136,7 @@ neoForge {
         // multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.gametest)
         }
     }
 }
@@ -132,8 +152,13 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
 
+// the tests of the save format use Minecraft's NBT
+neoForge.addModdingDependenciesTo(sourceSets.test)
+neoForge.addModdingDependenciesTo(sourceSets.gametest)
+
 dependencies {
     implementation "gottsch:gottschcore-neoforge-${minecraft_version}:${gottschcore_version}"
+    gametestImplementation "gottsch:gottschcore-neoforge-${minecraft_version}:${gottschcore_version}"
 
     // JourneyMap API — compile only
     compileOnly "info.journeymap:journeymap-api-neoforge:${journeymap_api_version}"
@@ -149,7 +174,30 @@ dependencies {
     implementation "curse.maven:manyideas-core-433642:7322534"
     implementation "curse.maven:manyideas-doors-433643:7322553"
 
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    // more random worlds: ./gradlew test -Pclaim.worlds=1000
+    systemProperty 'claim.worlds', providers.gradleProperty('claim.worlds').getOrElse('40')
+    // a folder with copies of 2.x save files and backups to import: -Pclaim.oldWorlds=...
+    systemProperty 'claim.oldWorlds', providers.gradleProperty('claim.oldWorlds').getOrElse('')
+}
+
+// core.claim must stay plain Java 17, so that it can be copied to Forge 1.20.1.
+// Compiling it alone, with nothing on the classpath, fails on any Minecraft import.
+var checkClaimCore = tasks.register('checkClaimCore', JavaCompile) {
+    group = 'verification'
+    description = 'Checks that core.claim needs nothing but Java 17.'
+    source = fileTree('src/main/java') { include 'mod/gottsch/neo/claimmyland/core/claim/**' }
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('classes/claimCore')
+    options.release = 17
+}
+tasks.named('check') { dependsOn checkClaimCore }
 
 // This block of code expands all declared replace properties in the specified resource targets.
 // A missing property will result in an error. Properties are expanded using ${} Groovy notation.
@@ -204,4 +252,12 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+// every run of the GameTests starts with a new world and new config files
+def cleanGameTests = tasks.register('cleanGameTests', Delete) {
+    delete layout.buildDirectory.dir('gametest')
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn cleanGameTests
 }

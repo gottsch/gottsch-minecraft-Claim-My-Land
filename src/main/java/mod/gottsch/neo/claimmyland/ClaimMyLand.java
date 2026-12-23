@@ -1,6 +1,6 @@
 package mod.gottsch.neo.claimmyland;
 
-import com.google.common.reflect.TypeToken;
+import com.google.gson.JsonElement;
 import mod.gottsch.neo.claimmyland.client.renderer.ParcelBorderRendererSetup;
 import mod.gottsch.neo.claimmyland.core.block.ModBlocks;
 import mod.gottsch.neo.claimmyland.core.block.entity.ModBlockEntities;
@@ -8,12 +8,12 @@ import mod.gottsch.neo.claimmyland.core.config.Config;
 import mod.gottsch.neo.claimmyland.core.item.ModItems;
 import mod.gottsch.neo.claimmyland.core.loot.ModLootModifiers;
 import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.persistence.ParcelGson;
 import mod.gottsch.neo.claimmyland.core.persistence.RollingJsonSaver;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
 import mod.gottsch.neo.claimmyland.core.setup.ClientSetup;
 import mod.gottsch.neo.claimmyland.core.setup.CommonSetup;
+import mod.gottsch.neo.claimmyland.core.util.StructurePolicyFactory;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -23,15 +23,12 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
-import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.lang.reflect.Type;
 import java.nio.file.Path;
-import java.util.List;
 
 /**
  *
@@ -46,7 +43,7 @@ public class ClaimMyLand {
     // constants
     public static final String MOD_ID = "claimmyland";
 
-    private static RollingJsonSaver<List<Parcel>> parcelSaver;
+    private static RollingJsonSaver<JsonElement> parcelSaver;
     private static Path serverDataPath;
 
     /**
@@ -81,7 +78,7 @@ public class ClaimMyLand {
     public void onServerStarting(ServerStartingEvent event) {
         serverDataPath = event.getServer()
                 .getWorldPath(LevelResource.ROOT)
-                .resolve("data/claimmyland");
+                .resolve(Claims.BACKUP_FOLDER);
         ClaimMyLand.reinitBackup();
     }
 
@@ -90,6 +87,7 @@ public class ClaimMyLand {
      */
     public void onConfigReload(ModConfigEvent.Reloading event) {
         if (event.getConfig().getModId().equals(MOD_ID)) {
+            StructurePolicyFactory.invalidate();
             ClaimMyLand.reinitBackup();
         }
     }
@@ -101,15 +99,13 @@ public class ClaimMyLand {
     public static void reinitBackup() {
         if (serverDataPath == null) return;
         if (Config.SERVER.backup.enabled.get()) {
-            Type listType = new TypeToken<List<Parcel>>(){}.getType();
             parcelSaver = new RollingJsonSaver<>(
                     serverDataPath.toFile(),
                     "parcels",
                     Config.SERVER.backup.maxFiles.get(),
                     Config.SERVER.backup.intervalMinutes.get(),
-                    ParcelRegistry::getParcels,
-                    listType,
-                    ParcelGson.create()
+                    () -> Claims.world().toBackup(),
+                    JsonElement.class
             );
         } else {
             parcelSaver = null;
@@ -125,7 +121,7 @@ public class ClaimMyLand {
         }
     }
 
-    public static RollingJsonSaver<List<Parcel>> getParcelSaver() {
+    public static RollingJsonSaver<JsonElement> getParcelSaver() {
         return parcelSaver;
     }
 }

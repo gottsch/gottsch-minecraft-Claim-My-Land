@@ -19,18 +19,11 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.command.helper.EstateDisplayFormatter;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 
-import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -39,66 +32,18 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/18/2026
  */
 public class EstateDetailsSubCommand implements SubCommand {
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(DETAILS)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .executes(source -> {
-                            return details(source.getSource(),
-                                    StringArgumentType.getString(source, ESTATE_NAME));
-                        })
-                );
-    }
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(DETAILS)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_ESTATE_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_ESTATE_NAMES)
-                                .executes(source -> {
-                                    return details(source.getSource(),
-                                            StringArgumentType.getString(source, OWNER_NAME),
-                                            StringArgumentType.getString(source, ESTATE_NAME));
-                                })
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(DETAILS).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .executes(whose.run((context, ownerId) -> details(context.getSource(), ownerId,
+                        SubCommand.get(context, ESTATE_NAME))))));
     }
 
-    public static int details(CommandSourceStack source, String estateName) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return details(source, player.getUUID(), estateName);
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred detailing estate:", e);
-            failure(source, "unexpected_error");
-        }
-        return 1;
-    }
-
-    // ops version
-    public static int details(CommandSourceStack source, String ownerName, String estateName) {
-        Optional<UUID> ownerUuid = getPlayerUuid(source, ownerName);
-        if (ownerUuid.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-        return details(source, ownerUuid.get(), estateName);
-    }
-
-    // common version
-    public static int details(CommandSourceStack source, UUID ownerUuid, String estateName) {
-//        ClaimMyLand.LOGGER.debug("EstateDetailsSubCommand.details: estateName=[{}]", estateName);
-
-        Optional<Estate> optionalEstate = getEstateByOwner(source, ownerUuid, estateName);
-        if (optionalEstate.isEmpty()) {
-            failure(source, "estate.details.failure");
-            return -1;
-        }
-        List<Component> messages = EstateDisplayFormatter.formatEstateDetails(source.getLevel(), optionalEstate.get());
-        sendLines(source, messages);
-        return 1;
+    private static int details(CommandSourceStack source, UUID ownerId, String estateName) {
+        return withEstate(source, ownerId, estateName, "estate.details.failure", estate -> {
+            sendLines(source, EstateDisplayFormatter.formatEstateDetails(source.getLevel(), estate));
+            return DONE;
+        });
     }
 }

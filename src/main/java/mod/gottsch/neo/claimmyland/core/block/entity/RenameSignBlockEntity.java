@@ -19,14 +19,12 @@
  */
 package mod.gottsch.neo.claimmyland.core.block.entity;
 
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
+import mod.gottsch.neo.claimmyland.core.block.RenameSignBlock;
 import mod.gottsch.neo.claimmyland.core.command.helper.PlayerMessageHelper;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
-import mod.gottsch.neo.claimmyland.core.setup.Registration;
-import mod.gottsch.neo.gottschcore.spatial.Coords;
+import mod.gottsch.neo.claimmyland.server.ClaimMessages;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
+import mod.gottsch.neo.claimmyland.server.service.Outcome;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -35,13 +33,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.FilteredText;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
-import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.function.UnaryOperator;
 
 /**
  * Block entity for {@link RenameSignBlock}. Captures the parcel ID and owner
@@ -93,57 +88,21 @@ public class RenameSignBlockEntity extends SignBlockEntity {
 
         // Build name directly from filteredText parameter — raw player input,
         // no dependency on SignText state readback
-        String newName = buildName(filteredText);
-
-        ClaimMyLand.LOGGER.debug("CMLRenameSign: updateSignText called, newName='{}'", newName);
-
-        ServerPlayer owner = ownerPlayerId != null
-                ? serverLevel.getServer().getPlayerList().getPlayer(ownerPlayerId)
-                : null;
-
-        if (newName.isEmpty()) {
-            if (owner != null) PlayerMessageHelper.sendFailure(owner, "parcel.rename.sign.empty");
-            serverLevel.removeBlock(getBlockPos(), false);
-            return;
-        }
-
-        Optional<Parcel> parcelOpt = ParcelRegistry.findByParcelId(parcelId);
-        if (parcelOpt.isEmpty()) {
-            ClaimMyLand.LOGGER.warn("CMLRenameSign: parcel {} not found", parcelId);
-            serverLevel.removeBlock(getBlockPos(), false);
-            return;
-        }
-
-        Parcel parcel = parcelOpt.get();
-
-        if (ownerPlayerId == null || !ownerPlayerId.equals(parcel.getEstate().getOwnerId())) {
-            if (owner != null) PlayerMessageHelper.sendFailure(owner, "parcel.rename.sign.not_owner");
-            serverLevel.removeBlock(getBlockPos(), false);
-            return;
-        }
-
-        parcel.setName(newName);
-        CommandHelper.save(serverLevel);
-        CMLNetwork.syncParcelToTrackingPlayers(serverLevel, parcel);
-
-        // If the owner is currently standing in this parcel, refresh their HUD cache
-        if (owner != null) {
-            boolean ownerInParcel = ParcelRegistry.find(
-                            Coords.of((int) owner.getX(), (int) owner.getY(), (int) owner.getZ()),
-                            serverLevel.dimension().location().toString())
-                    .stream()
-                    .anyMatch(p -> p.getId().equals(parcel.getId()));
-            if (ownerInParcel) {
-                CMLNetwork.syncCacheToPlayer(owner, parcel);
-            }
-        }
-        if (owner != null) CMLNetwork.syncParcelToPlayer(serverLevel, owner, parcel);
-        if (owner != null) PlayerMessageHelper.sendSuccess(owner, "parcel.rename.sign.success", (Object) newName);
-
+        // the sign is only there to type on
         serverLevel.removeBlock(getBlockPos(), false);
+        ServerPlayer owner = ownerPlayerId == null ? null
+                : serverLevel.getServer().getPlayerList().getPlayer(ownerPlayerId);
+        if (owner == null || parcelId == null) {
+            return;
+        }
+        String newName = buildName(filteredText);
+        Outcome outcome = Claims.service().renameParcel(Actor.player(ownerPlayerId), parcelId, newName);
+        if (outcome.isOk()) {
+            PlayerMessageHelper.sendSuccess(owner, "parcel.rename.sign.success", (Object) newName);
+        } else {
+            ClaimMessages.refuse(owner, "parcel.rename.failure", outcome);
+        }
     }
-
-
 
     /**
      * Concatenates all non-empty lines from the sign text with a single space,

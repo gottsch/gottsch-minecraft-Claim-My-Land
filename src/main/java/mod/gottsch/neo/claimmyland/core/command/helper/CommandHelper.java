@@ -18,25 +18,23 @@
  */
 package mod.gottsch.neo.claimmyland.core.command.helper;
 
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
 import mod.gottsch.neo.claimmyland.core.config.Config;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.persistence.PersistedData;
-import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
 import mod.gottsch.neo.claimmyland.core.registry.PlayerRegistry;
+import mod.gottsch.neo.claimmyland.core.util.LangUtil;
+import mod.gottsch.neo.claimmyland.server.ClaimMessages;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Outcome;
+import mod.gottsch.neo.claimmyland.server.service.Refusal;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
+import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /**
  * coordination utilities for command implementations: player/estate lookup,
@@ -55,46 +53,70 @@ import java.util.stream.Collectors;
  */
 public class CommandHelper {
 
-	/**
-	 * Removes all tenant parcels (Citizens, Zones) belonging to a Nation estate.
-	 * Removes borders, unregisters parcels from ParcelRegistry, and unregisters
-	 * their estates from EstateRegistry.
-	 * No deeds are returned — tenants are destroyed when the Nation is demolished.
-	 *
-	 * @author Mark Gottschling on Apr 6, 2026
-	 */
-	public static void cleanupNationTenants(ServerLevel level, Estate nationEstate) {
-		if (!nationEstate.isNation()) return;
+	public static final int DONE = 1;
+	public static final int FAILED = -1;
 
-		Set<Parcel> tenantParcels = ParcelRegistry.findAllByNationEstateId(nationEstate.getId());
-		// collect tenant estates before unregistering parcels
-		Set<Estate> tenantEstates = tenantParcels.stream()
-				.map(Parcel::getEstate)
-				.collect(Collectors.toSet());
+	// ===== the estate that a command is about =====
 
-		tenantParcels.forEach(parcel -> {
-			ParcelRegistry.unregisterParcel(level, parcel);
-		});
-
-		// unregister tenant estates
-		tenantEstates.forEach(EstateRegistry::unregister);
+	/** Finds an estate by its name, or says that there is none. */
+	public static int withEstate(CommandSourceStack source, UUID ownerId, String estateName, String failureKey,
+								 ToIntFunction<Estate> action) {
+		Optional<Estate> estate = findEstate(ownerId, estateName);
+		if (estate.isEmpty()) {
+			sendFailure(source, failureKey, ClaimMessages.key(Refusal.NO_SUCH_ESTATE));
+			return FAILED;
+		}
+		return action.applyAsInt(estate.get());
 	}
 
-	// =====================================================================
-	// SENDING GATEWAY
-	// all command output flows through these methods. direct calls to
-	// source.sendSuccess() / source.sendFailure() in command classes are
-	// prohibited — use these helpers instead.
-	// =====================================================================
+	/** Finds a parcel by the names of its estate and its own, or says that there is none. */
+	public static int withParcel(CommandSourceStack source, UUID ownerId, String estateName, String parcelName,
+								 String failureKey, ToIntFunction<Holding> action) {
+		Optional<Holding> holding = findEstate(ownerId, estateName).flatMap(estate -> estate.parcels().stream()
+				.filter(parcel -> parcel.name().equalsIgnoreCase(parcelName))
+				.findFirst().map(parcel -> new Holding(estate, parcel)));
+		if (holding.isEmpty()) {
+			sendFailure(source, failureKey, ClaimMessages.key(Refusal.NO_SUCH_PARCEL));
+			return FAILED;
+		}
+		return action.applyAsInt(holding.get());
+	}
 
-	/**
-	 * sends every line in the supplied list to the player via
-	 * {@code source.sendSuccess()}. This is the single gateway through which
-	 * all formatted command output is delivered.
-	 *
-	 * @param source the command source
-	 * @param lines  the pre-built lines from any formatter
-	 */
+	public static Optional<Estate> findEstate(UUID ownerId, String estateName) {
+		return Claims.store().ownedBy(ownerId).stream()
+				.filter(estate -> estate.name().equalsIgnoreCase(estateName))
+				.findFirst();
+	}
+
+	/** Finds another player that a command names, or says that there is none. */
+	public static int withPlayer(CommandSourceStack source, String playerName, ToIntFunction<UUID> action) {
+		Optional<UUID> playerId = playerName.isBlank() ? Optional.empty() : getPlayerUuid(source, playerName);
+		if (playerId.isEmpty()) {
+			sendUnableToLocatePlayerMessage(source, playerName);
+			return FAILED;
+		}
+		return action.applyAsInt(playerId.get());
+	}
+
+	// ===== what came of it =====
+
+	/** Says that it was done, or why it was not. */
+	public static int finish(CommandSourceStack source, Outcome outcome, String failureKey, String successKey) {
+		return finish(source, outcome, failureKey, estate -> sendSuccess(source, successKey));
+	}
+
+	public static int finish(CommandSourceStack source, Outcome outcome, String failureKey,
+							 Consumer<Estate> onSuccess) {
+		if (!outcome.isOk()) {
+			sendFailure(source, failureKey, ClaimMessages.key(outcome), ClaimMessages.others(outcome));
+			return FAILED;
+		}
+		onSuccess.accept(outcome.estate());
+		return DONE;
+	}
+
+	// ===== messages =====
+
 	public static void sendLines(CommandSourceStack source, List<Component> lines) {
 		for (Component line : lines) {
 			source.sendSuccess(() -> line, false);
@@ -252,62 +274,7 @@ public class CommandHelper {
 	// LOOKUP / COORDINATION UTILITIES
 	// =====================================================================
 
-	/**
-	 * Marks persistent data as dirty so Minecraft will auto-save it.
-	 *
-	 * @param level the current server level
-	 */
-	public static void save(Level level) {
-		// PersistedData uses DimensionDataStorage which is per-dimension.
-		// ParcelRegistry is a global singleton stored in the Overworld — always
-		// resolve to the Overworld ServerLevel regardless of the caller's dimension.
-		Level overworld = level instanceof ServerLevel serverLevel
-				? serverLevel.getServer().overworld()
-				: level;
-		PersistedData savedData = PersistedData.get(overworld);
-		if (savedData != null) {
-			savedData.setDirty();
-		}
-	}
-
-	public static Optional<Parcel> findParcelByOwnerEstate(CommandSourceStack source,
-														   UUID ownerUuid,
-														   String estateName,
-														   String parcelName) {
-		Optional<Estate> optionalEstate = getEstateByOwner(source, ownerUuid, estateName);
-		return optionalEstate.flatMap(estate -> estate.findParcels().stream()
-				.filter(p -> p.getName().equalsIgnoreCase(parcelName))
-				.findFirst());
-	}
-
-	public static Optional<Estate> getEstateByOwner(CommandSourceStack source,
-													UUID ownerUuid,
-													String estateName) {
-
-		return getEstatesByOwner(source, ownerUuid).stream()
-				.filter(e -> e.getName().equalsIgnoreCase(estateName))
-				.findFirst();
-	}
-
-	public static Set<Estate> getEstatesByOwner(CommandSourceStack source, UUID playerUuid) {
-		return EstateRegistry.findByOwner(playerUuid);
-	}
-
-	/**
-	 * Returns the calling player, throwing {@link CommandSyntaxException} if the
-	 * source is not a player entity.
-	 */
-	public static ServerPlayer getPlayer(CommandSourceStack source) throws CommandSyntaxException {
-		return source.getPlayerOrException();
-	}
-
-	public static Optional<UUID> getPlayerUuid(CommandSourceStack source) {
-		try {
-			return Optional.of(getPlayer(source).getUUID());
-		} catch (CommandSyntaxException e) {
-			return Optional.empty();
-		}
-	}
+	// ===== players =====
 
 	public static Optional<UUID> getPlayerUuid(CommandSourceStack source, String playerName) {
 		return PlayerRegistry.getPlayerUuid(source.getLevel(), playerName);
@@ -317,13 +284,6 @@ public class CommandHelper {
 		return PlayerRegistry.getPlayerName(source.getLevel(), playerUuid);
 	}
 
-	/**
-	 * Force an immediate write of the server config to disk. Call after
-	 * {@code ConfigValue.set(...)} when durability cannot wait for the
-	 * NeoForge config system's natural save cycle.
-	 *
-	 * @author Mark Gottschling on Apr 19, 2026
-	 */
 	public static void saveServerConfig() {
 		Config.SERVER_SPEC.save();
 	}

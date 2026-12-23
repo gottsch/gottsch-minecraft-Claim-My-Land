@@ -56,6 +56,10 @@ public class SyncAllParcelsPacket implements CustomPacketPayload {
         this.parcels = parcels;
     }
 
+    public List<SyncParcelPacket> getParcels() {
+        return parcels;
+    }
+
     private static void encode(RegistryFriendlyByteBuf buf, SyncAllParcelsPacket packet) {
         buf.writeInt(packet.parcels.size());
         for (SyncParcelPacket p : packet.parcels) {

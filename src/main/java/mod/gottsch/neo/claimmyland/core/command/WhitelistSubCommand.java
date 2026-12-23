@@ -19,422 +19,155 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
 import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistFormatter;
 import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistType;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.util.ModUtil;
-
-import javax.annotation.Nullable;
+import mod.gottsch.neo.claimmyland.core.tags.ModTags;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.blocks.BlockInput;
-import net.minecraft.commands.arguments.item.ItemInput;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ItemLike;
+import net.minecraft.tags.TagKey;
 
-import java.util.*;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
 /**
+ * Changes one of the lists of blocks, items or entities that an estate allows. There is one of these
+ * for every list.
+ *
  * @author by Mark Gottschling on 2/20/2026
  */
-public abstract class WhitelistSubCommand implements SubCommand {
+public class WhitelistSubCommand implements SubCommand {
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return null;
-    };
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return null;
+    private final WhitelistType type;
+
+    public WhitelistSubCommand(WhitelistType type) {
+        this.type = type;
     }
 
-    static final SuggestionProvider<CommandSourceStack> CURRENT_BLOCK_TAGS = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> list = Optional.empty();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource());
-        if (ownerUuid.isPresent()) {
-            list = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.BLOCK_TAG);
-        }
-        return SharedSuggestionProvider.suggest(list.orElseGet(Collections::emptySet), builder);
-    };
+    @Override
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(type.getCommand())
+                .then(Commands.literal(ADD).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                        .then(Commands.argument(VALUE, ResourceLocationArgument.id())
+                                .suggests((context, builder) ->
+                                        SharedSuggestionProvider.suggestResource(choices(), builder))
+                                .executes(whose.run((context, ownerId) -> add(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME),
+                                        ResourceLocationArgument.getId(context, VALUE))))))))
+                .then(Commands.literal(REMOVE).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                        .then(Commands.argument(VALUE, ResourceLocationArgument.id())
+                                .suggests(whose.listed(estate -> estate.access().list(type.getList()).stream()))
+                                .executes(whose.run((context, ownerId) -> remove(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME),
+                                        ResourceLocationArgument.getId(context, VALUE))))))))
+                .then(Commands.literal(LIST).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                        .executes(whose.run((context, ownerId) -> list(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME), whose))))))
+                .then(Commands.literal(CLEAR).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                        .executes(whose.run((context, ownerId) -> askToClear(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME), whose)))
+                        .then(Commands.literal(CONFIRM)
+                                .executes(whose.run((context, ownerId) -> clear(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME))))))));
+    }
 
-    static final SuggestionProvider<CommandSourceStack> CURRENT_BLOCKS = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> list = Optional.empty();
-
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource());
-        if (ownerUuid.isPresent()) {
-            list = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.BLOCK);
-        }
-        return SharedSuggestionProvider.suggest(list.orElseGet(Collections::emptySet), builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> CURRENT_ITEMS = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> list = Optional.empty();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource());
-        if (ownerUuid.isPresent()) {
-            list = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.ITEM);
-        }
-        return SharedSuggestionProvider.suggest(list.orElseGet(Collections::emptySet), builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> CURRENT_ENTITIES = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> list = Optional.empty();
-
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource());
-        if (ownerUuid.isPresent()) {
-            list = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.ENTITY);
-        }
-        return SharedSuggestionProvider.suggest(list.orElseGet(Collections::emptySet), builder);
-    };
-
-    // Suggests all registered entity type resource IDs (eg. "minecraft:creeper", "create:contraption")
-    static final SuggestionProvider<CommandSourceStack> ALL_ENTITY_TYPES = (source, builder) -> {
-        List<String> ids = BuiltInRegistries.ENTITY_TYPE.keySet().stream()
-                .map(ResourceLocation::toString)
-                .sorted()
-                .toList();
-        return SharedSuggestionProvider.suggest(ids, builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_CURRENT_ENTITIES = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> whitelist = Optional.empty();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            whitelist = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.ENTITY);
-        }
-        return SharedSuggestionProvider.suggest(whitelist.orElseGet(Collections::emptySet), builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_CURRENT_BLOCKS = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> whitelist = Optional.empty();
-
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            whitelist = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.BLOCK);
-        }
-        return SharedSuggestionProvider.suggest(whitelist.orElseGet(Collections::emptySet), builder);
-    };
-
-    static final SuggestionProvider<CommandSourceStack> OPS_CURRENT_ITEMS = (source, builder) -> {
-        String ownerName = StringArgumentType.getString(source, OWNER_NAME);
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<Set<String>> whitelist = Optional.empty();
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource(), ownerName);
-        if (ownerUuid.isPresent()) {
-            whitelist = getEstateWhitelistByType(source.getSource(), ownerUuid.get(), estateName, WhitelistType.ITEM);
-        }
-        return SharedSuggestionProvider.suggest(whitelist.orElseGet(Collections::emptySet), builder);
-    };
-
-    static Optional<Set<String>> getEstateWhitelistByType(CommandSourceStack source, UUID ownerUuid, String estateName, WhitelistType type) {
-        return switch(type) {
-            case BLOCK -> getEstateBlockWhitelist(source, ownerUuid, estateName);
-            case BLOCK_TAG -> getEstateBlockTagWhitelist(source, ownerUuid, estateName);
-            case ITEM -> getEstateItemWhitelist(source, ownerUuid, estateName);
-            case ITEM_TAG -> getEstateItemTagWhitelist(source, ownerUuid, estateName);
-            case ENTITY -> getEstateEntityWhitelist(source, ownerUuid, estateName);
-            case ENTITY_TAG -> getEstateEntityTagWhitelist(source, ownerUuid, estateName);
-            default -> Optional.empty();
+    /** What can be put on the list. */
+    private Stream<ResourceLocation> choices() {
+        return switch (type) {
+            case BLOCK -> BuiltInRegistries.BLOCK.keySet().stream();
+            case ITEM -> BuiltInRegistries.ITEM.keySet().stream();
+            case ENTITY -> BuiltInRegistries.ENTITY_TYPE.keySet().stream();
+            case BLOCK_TAG -> ModTags.Blocks.BLOCK_TAG_WHITELISTS.stream().map(TagKey::location);
+            case ITEM_TAG -> ModTags.Items.ITEM_TAG_WHITELISTS.stream().map(TagKey::location);
+            case ENTITY_TAG -> ModTags.Entities.ENTITY_SPAWN_TAG_WHITELISTS.stream().map(TagKey::location);
+            case FRIENDS -> Stream.empty();
         };
     }
 
-    static Optional<Set<String>> getEstateBlockTagWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getBlockTagWhitelist);
+    /** Any tag will do, since data packs add their own. Blocks, items and entities must exist. */
+    private boolean exists(ResourceLocation id) {
+        return switch (type) {
+            case BLOCK -> BuiltInRegistries.BLOCK.containsKey(id);
+            case ITEM -> BuiltInRegistries.ITEM.containsKey(id);
+            case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(id);
+            default -> true;
+        };
     }
 
-    public static Optional<Set<String>> getEstateBlockWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getBlockWhitelist);
-    }
-
-    public static Optional<Set<String>> getEstateItemTagWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getItemTagWhitelist);
-    }
-
-    public static Optional<Set<String>> getEstateItemWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getItemWhitelist);
-    }
-
-    public static Optional<Set<String>> getEstateEntityTagWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getEntitySpawnTagWhitelist);
-    }
-
-    public static Optional<Set<String>> getEstateEntityWhitelist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        return estate.map(Estate::getEntitySpawnWhitelist);
-    }
-
-    /**
-     * estate player version
-     */
-    public int listFromEstate(CommandSourceStack source, String estateName, WhitelistType type) {
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source);
-        if (playerUuid.isPresent()) {
-            return listFromEstateInternal(source, playerUuid.get(), estateName, type, null);
-        } else {
-            sendUnableToLocatePlayerMessage(source);
+    private int add(CommandSourceStack source, UUID ownerId, String estateName, ResourceLocation id) {
+        if (!exists(id)) {
+            sendFailure(source, key("add.failure"), "estate.whitelist.unknown_id", id.toString());
+            return FAILED;
         }
-        return -1;
+        return change(source, ownerId, estateName, key("add.failure"), ids -> ids.add(id.toString()),
+                changed -> sendSuccess(source, key("add.success")));
     }
 
-    /*
-     * estate ops version
-     */
-    public int listFromEstate(CommandSourceStack source, String ownerName, String estateName, WhitelistType type) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return listFromEstateInternal(source, ownerUuid.get(), estateName, type, ownerName);
-        } else {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-        }
-        return -1;
-    }
-
-    /**
-     * estate common version
-     */
-    public int listFromEstate(CommandSourceStack source, UUID ownerUuid, String estateName, WhitelistType type) {
-        return listFromEstateInternal(source, ownerUuid, estateName, type, null);
-    }
-
-    private int listFromEstateInternal(CommandSourceStack source, UUID ownerUuid, String estateName, WhitelistType type, @Nullable String ownerName) {
-        Optional<Set<String>> whitelist = WhitelistSubCommand.getEstateWhitelistByType(source, ownerUuid, estateName, type);
-        whitelist.ifPresentOrElse(data -> {
-                    List<Component> messages = WhitelistFormatter
-                            .formatStandAloneGenericWhitelist(data, type, type.getTitle() + " - " + estateName, null, estateName, ownerName);
-                    CommandHelper.sendLines(source, messages);
-                },
-                () -> failure(source, "estate." + type.name().toLowerCase() + ".list.failure")
-        );
-        return 1;
-    }
-
-    // ===== CLEAR =====
-
-    /** estate player version — sends confirmation prompt */
-    public int clearFromEstate(CommandSourceStack source, String estateName, WhitelistType type) {
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source);
-        if (playerUuid.isPresent()) {
-            return clearFromEstateInternal(source, playerUuid.get(), estateName, type, false, null);
-        }
-        sendUnableToLocatePlayerMessage(source);
-        return -1;
-    }
-
-    /** estate ops version — sends confirmation prompt */
-    public int clearFromEstate(CommandSourceStack source, String ownerName, String estateName, WhitelistType type) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return clearFromEstateInternal(source, ownerUuid.get(), estateName, type, false, ownerName);
-        }
-        sendUnableToLocatePlayerMessage(source, ownerName);
-        return -1;
-    }
-
-    /** estate player version — actually clears after confirmation */
-    public int clearFromEstateConfirmed(CommandSourceStack source, String estateName, WhitelistType type) {
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source);
-        if (playerUuid.isPresent()) {
-            return clearFromEstateInternal(source, playerUuid.get(), estateName, type, true, null);
-        }
-        sendUnableToLocatePlayerMessage(source);
-        return -1;
-    }
-
-    /** estate ops version — actually clears after confirmation */
-    public int clearFromEstateConfirmed(CommandSourceStack source, String ownerName, String estateName, WhitelistType type) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return clearFromEstateInternal(source, ownerUuid.get(), estateName, type, true, ownerName);
-        }
-        sendUnableToLocatePlayerMessage(source, ownerName);
-        return -1;
-    }
-
-    private int clearFromEstateInternal(CommandSourceStack source, UUID ownerUuid, String estateName, WhitelistType type, boolean confirmed, @Nullable String ownerName) {
-        Optional<Set<String>> whitelist = WhitelistSubCommand.getEstateWhitelistByType(source, ownerUuid, estateName, type);
-        whitelist.ifPresentOrElse(action -> {
-            if (!confirmed) {
-                List<Component> lines = WhitelistFormatter.formatClearConfirmation(estateName, type, action.size(), ownerName);
-                sendLines(source, lines);
-            } else if (action.isEmpty()) {
-                sendSuccess(source, "estate.whitelist.clear.no_change", "estate.whitelist.clear.no_change.body", estateName);
-            } else {
-                action.clear();
-                CommandHelper.save(source.getLevel());
-                sendSuccess(source, "estate." + type.name().toLowerCase() + ".clear.success",
-                        "estate." + type.name().toLowerCase() + ".clear.success.body", estateName);
+    private int remove(CommandSourceStack source, UUID ownerId, String estateName, ResourceLocation id) {
+        return withEstate(source, ownerId, estateName, key("remove.failure"), estate -> {
+            if (!estate.access().list(type.getList()).contains(id.toString())) {
+                sendFailure(source, key("remove.failure"), "estate.whitelist.not_listed", id.toString());
+                return FAILED;
             }
-        }, () -> failure(source, "estate." + type.name().toLowerCase() + ".add.failure"));
-        return 1;
+            return change(source, ownerId, estateName, key("remove.failure"), ids -> ids.remove(id.toString()),
+                    changed -> sendSuccess(source, key("remove.success")));
+        });
     }
 
-    /**
-     * estate ops version
-     */
-    public int addToEstate(CommandSourceStack source, String ownerName, String estateName, ItemInput itemInput, WhitelistType type) {
-        try {
-            ItemStack itemStack = itemInput.createItemStack(1, false);
-            ItemLike item = itemStack.getItem();
-            if (type == WhitelistType.BLOCK && item instanceof BlockItem blockItem) {
-                return addToEstate(source, ownerName, estateName, ModUtil.getName(blockItem.getBlock()), WhitelistType.BLOCK);
-            } else {
-                return addToEstate(source, ownerName, estateName, ModUtil.getName(item.asItem()), WhitelistType.ITEM);
+    private int list(CommandSourceStack source, UUID ownerId, String estateName, Whose whose) {
+        return withEstate(source, ownerId, estateName, "estate.unable_to_locate", estate -> {
+            sendLines(source, WhitelistFormatter.formatStandAloneGenericWhitelist(
+                    estate.access().list(type.getList()), type, type.getTitle() + " - " + estate.name(),
+                    estate.name(), whose == Whose.NAMED ? Claims.playerName(ownerId) : null));
+            return DONE;
+        });
+    }
+
+    private int askToClear(CommandSourceStack source, UUID ownerId, String estateName, Whose whose) {
+        return withEstate(source, ownerId, estateName, "estate.unable_to_locate", estate -> {
+            sendLines(source, WhitelistFormatter.formatClearConfirmation(estate.name(), type,
+                    estate.access().list(type.getList()).size(),
+                    whose == Whose.NAMED ? Claims.playerName(ownerId) : null));
+            return DONE;
+        });
+    }
+
+    private int clear(CommandSourceStack source, UUID ownerId, String estateName) {
+        return withEstate(source, ownerId, estateName, "estate.unable_to_locate", estate -> {
+            if (estate.access().list(type.getList()).isEmpty()) {
+                sendSuccess(source, "estate.whitelist.clear.no_change", "estate.whitelist.clear.no_change.body",
+                        estate.name());
+                return DONE;
             }
-        } catch(Exception e) {
-            unexpectedError(source);
-        }
-        return 1;
+            return change(source, ownerId, estateName, "estate.unable_to_locate", Set::clear, changed ->
+                    sendSuccess(source, key("clear.success"), key("clear.success.body"), changed.name()));
+        });
     }
 
-    /**
-     * estate ops version
-     */
-    public int addToEstate(CommandSourceStack source, String ownerName, String estateName, ResourceLocation value, WhitelistType type) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return addToEstate(source, ownerUuid.get(), estateName, value, type);
-        } else {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-        }
-        return -1;
+    private int change(CommandSourceStack source, UUID ownerId, String estateName, String failureKey,
+                       Consumer<Set<String>> edit, Consumer<Estate> onSuccess) {
+        return withEstate(source, ownerId, estateName, failureKey, estate -> finish(source,
+                Claims.service().editAccess(Actor.player(ownerId), estate.id(), access -> {
+                    Set<String> ids = new HashSet<>(access.list(type.getList()));
+                    edit.accept(ids);
+                    return access.withList(type.getList(), ids);
+                }), failureKey, onSuccess));
     }
 
-    /**
-     * estate player versions
-     */
-    public int addToEstate(CommandSourceStack source, String estateName, BlockInput blockInput, WhitelistType type) {
-        try {
-            return addToEstate(source, estateName, ModUtil.getName(blockInput.getState().getBlock()), WhitelistType.BLOCK);
-        } catch(Exception e) {
-            unexpectedError(source);
-        }
-        return 1;
+    private String key(String what) {
+        return "estate." + type.name().toLowerCase(Locale.ROOT) + "." + what;
     }
-
-    public int addToEstate(CommandSourceStack source, String estateName,  ItemInput itemInput, WhitelistType type) {
-        try {
-            ItemStack itemStack = itemInput.createItemStack(1, false);
-            ItemLike item = itemStack.getItem();
-            if (type == WhitelistType.BLOCK && item instanceof BlockItem blockItem) {
-                return addToEstate(source,estateName, ModUtil.getName(blockItem.getBlock()), WhitelistType.BLOCK);
-            } else {
-                return addToEstate(source, estateName, ModUtil.getName(item.asItem()), WhitelistType.ITEM);
-            }
-        } catch(Exception e) {
-            unexpectedError(source);
-        }
-        return 1;
-    }
-
-    public int addToEstate(CommandSourceStack source, String estateName, Entity entity, WhitelistType type) {
-        try {
-            return addToEstate(source, estateName, ModUtil.getName(entity.getType()), WhitelistType.ENTITY);
-        } catch(Exception e) {
-            unexpectedError(source);
-        }
-        return 1;
-    }
-
-    /**
-     * estate player version
-     */
-    public int addToEstate(CommandSourceStack source, String estateName, ResourceLocation value, WhitelistType type) {
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source);
-        if (playerUuid.isPresent()) {
-            return addToEstate(source, playerUuid.get(), estateName, value, type);
-        } else {
-            sendUnableToLocatePlayerMessage(source);
-        }
-        return -1;
-    }
-
-    /**
-     * estate common version
-     */
-    public int addToEstate(CommandSourceStack source, UUID ownerUuid, String estateName, ResourceLocation value, WhitelistType type) {
-        Optional<Set<String>> whitelist = WhitelistSubCommand.getEstateWhitelistByType(source, ownerUuid, estateName, type);
-
-        whitelist.ifPresentOrElse(action -> {
-                    action.add(value.toString());
-                    CommandHelper.save(source.getLevel());
-//                    source.sendSuccess(() -> Component.translatable(LangUtil.chat("estate." + type.name().toLowerCase() + ".add.success")).withStyle(ChatFormatting.GREEN), false);
-                    sendSuccess(source, "estate." + type.name().toLowerCase() + ".add.success");
-//                }, () -> source.sendSuccess(() -> Component.translatable(LangUtil.chat("estate." + type.name().toLowerCase() + ".add.failure")).withStyle(ChatFormatting.RED), false)
-                }, () -> failure(source, "estate." + type.name().toLowerCase() + ".add.failure")
-        );
-        return 1;
-    }
-
-    /**
-     * estate player version
-     */
-    public int removeFromEstate(CommandSourceStack source, String estateName, ResourceLocation tagName, WhitelistType type) {
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source);
-        if (playerUuid.isPresent()) {
-            return removeFromEstate(source, playerUuid.get(), estateName, tagName, type);
-        } else {
-            sendUnableToLocatePlayerMessage(source);
-        }
-        return -1;
-    }
-
-    /**
-     * estate ops version
-     */
-    public int removeFromEstate(CommandSourceStack source, String ownerName, String estateName, ResourceLocation tagName, WhitelistType type) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return removeFromEstate(source, ownerUuid.get(), estateName, tagName, type);
-        } else {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-        }
-        return -1;
-    }
-
-    /**
-     * estate common version
-     */
-    public int removeFromEstate(CommandSourceStack source, UUID ownerUuid, String estateName, ResourceLocation tagName, WhitelistType type) {
-        Optional<Set<String>> whitelist = WhitelistSubCommand.getEstateWhitelistByType(source, ownerUuid, estateName, type);
-
-        whitelist.ifPresentOrElse(action -> {
-                    if (action.remove(tagName.toString())) {
-                        CommandHelper.save(source.getLevel());
-//                        source.sendSuccess(() -> Component.translatable(LangUtil.chat("estate." + type.name().toLowerCase() + ".remove.success")).withStyle(ChatFormatting.GREEN), false);
-                        sendSuccess(source, "estate." + type.name().toLowerCase() + ".remove.success");
-                    } else {
-                        // TODO could be specific that it didn't match
-//                        source.sendSuccess(() -> Component.translatable(LangUtil.chat("estate." + type.name().toLowerCase() + ".remove.failure")).withStyle(ChatFormatting.RED), false);
-                        failure(source, "estate." + type.name().toLowerCase() + ".add.failure");
-                    }
-                },
-//                () -> source.sendSuccess(() -> Component.translatable(LangUtil.chat("estate." + type.name().toLowerCase() + ".remove.failure")).withStyle(ChatFormatting.RED), false)
-                () -> failure(source, "estate." + type.name().toLowerCase() + ".add.failure")
-        );
-        return 1;
-    }
-
 }

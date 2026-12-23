@@ -1,0 +1,11 @@
+{
+  "parent": "claimmyland:block/zone_placement",
+  "overrides": [
+    {
+      "model": "claimmyland:block/citizen_placement",
+      "predicate": {
+        "claimmyland:citizen": 1.0
+      }
+    }
+  ]
+}

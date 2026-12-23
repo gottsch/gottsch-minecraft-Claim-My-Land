@@ -20,15 +20,16 @@
 package mod.gottsch.neo.claimmyland.core.util;
 
 import it.unimi.dsi.fastutil.longs.LongSet;
-import mod.gottsch.neo.gottschcore.spatial.ICoords;
+import mod.gottsch.neo.claimmyland.core.claim.ColumnSet;
+import mod.gottsch.neo.claimmyland.core.claim.Footprint;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.StructureTags;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.levelgen.structure.Structure;
 
 import java.util.ArrayList;
@@ -55,23 +56,9 @@ import java.util.Map;
  *
  * ── HOW WE WALK THE REGION ────────────────────────────────────────────────
  *
- * We sample the NW corner of every chunk the proposed parcel overlaps.
- * Because structures are indexed at chunk granularity, one sample per chunk is
- * sufficient. A 100x100 parcel is at most 7x7 = 49 map lookups — negligible
- * for a one-time claim-creation check.
- *
- * ── IMPORTANT LIMITATION ──────────────────────────────────────────────────
- *
- * StructureManager only knows about chunks that have been generated to at least
- * STRUCTURE_STARTS status. Completely unvisited chunks will return nothing. In
- * practice this is fine — players explore an area before claiming it — but
- * document it so the behaviour isn't surprising.
- *
- * ── TAG vs RESOURCEKEY ────────────────────────────────────────────────────
- *
- * Some structures have StructureTags constants (Stronghold, Village, Mansion,
- * Monument). Others (Nether Fortress, End City, Bastion) do not, so we look
- * them up via ResourceKey and resolve against the level's registry.
+ * We look at every chunk that the parcel's footprint has a column in. Structures
+ * are indexed by chunk, so one look per chunk is enough, and the corners of a
+ * round parcel do not count.
  *
  * @author Mark Gottschling on <date>
  */
@@ -139,104 +126,43 @@ public class StructureIntersectionChecker {
     // =========================================================================
 
     /**
-     * Checks whether a proposed parcel overlaps any structures defined by
-     * the policy.
-     *
-     * Call this only at claim-creation time — never on every block event.
-     * It performs O(chunks_in_parcel) StructureManager hash lookups, which is
-     * fast for a one-time check but not suitable as a hot-path guard.
-     *
-     * @param level     the ServerLevel the parcel will live in
-     * @param minCoords the minimum corner of the proposed parcel bounds
-     * @param maxCoords the maximum corner of the proposed parcel bounds
-     * @param policy    which structures to check at which severity level
-     * @return a CheckResult describing any structures found
+     * Checks every chunk that a parcel covers. A structure counts for the whole chunk it reaches into,
+     * at any height.
      */
-    public static CheckResult check(ServerLevel level,
-                                    ICoords minCoords, ICoords maxCoords,
-                                    StructurePolicy policy) {
-        StructureManager mgr = level.structureManager();
-
+    public static CheckResult check(ServerLevel level, Footprint footprint, StructurePolicy policy) {
         List<String> denied = new ArrayList<>();
         List<String> warned = new ArrayList<>();
+        for (long chunk : ColumnSet.of(footprint).chunks().keySet()) {
+            // the height does not matter to getAllStructuresAt
+            BlockPos sample = new BlockPos(ColumnSet.chunkX(chunk) << 4, 64, ColumnSet.chunkZ(chunk) << 4);
+            Map<Structure, LongSet> structures = level.structureManager().getAllStructuresAt(sample);
+            if (structures.isEmpty()) {
+                continue;
+            }
+            addMatches(level, structures, policy.denyEntries, denied);
+            addMatches(level, structures, policy.warnEntries, warned);
+        }
+        return new CheckResult(denied, warned);
+    }
 
-        int minCX = minCoords.getX() >> 4;
-        int maxCX = maxCoords.getX() >> 4;
-        int minCZ = minCoords.getZ() >> 4;
-        int maxCZ = maxCoords.getZ() >> 4;
-
-        // Walk every chunk the parcel overlaps, sampling the NW corner of each.
-        // Y=64 is arbitrary — structure lookups key on XZ chunk position, not Y.
-        for (int cx = minCX; cx <= maxCX; cx++) {
-            for (int cz = minCZ; cz <= maxCZ; cz++) {
-//                BlockPos sample = new BlockPos(cx << 4, 64, cz << 4);
-                int sampleX = Math.max(minCoords.getX(), cx << 4) + 8;
-                int sampleZ = Math.max(minCoords.getZ(), cz << 4) + 8;
-                BlockPos sample = new BlockPos(sampleX, 64, sampleZ);
-
-                for (StructurePolicy.Entry entry : policy.denyEntries) {
-                    if (!denied.contains(entry.displayName)
-                            && matchesAt(mgr, level, sample, entry)) {
-                        denied.add(entry.displayName);
-                    }
-                }
-
-                for (StructurePolicy.Entry entry : policy.warnEntries) {
-                    if (!warned.contains(entry.displayName)
-                            && matchesAt(mgr, level, sample, entry)) {
-                        warned.add(entry.displayName);
-                    }
-                }
+    private static void addMatches(ServerLevel level, Map<Structure, LongSet> structures,
+                                   List<StructurePolicy.Entry> entries, List<String> found) {
+        for (StructurePolicy.Entry entry : entries) {
+            if (!found.contains(entry.displayName) && matches(structures, level, entry)) {
+                found.add(entry.displayName);
             }
         }
-
-        return new CheckResult(denied, warned);
     }
 
     // =========================================================================
     // Internal helpers
     // =========================================================================
 
-    /**
-     * Returns true if the given entry's structure has a piece at this block
-     * position.
-     *
-     * For TagKey entries we use getStructureWithPieceAt, which checks actual
-     * piece bounding boxes (rooms, corridors, etc.) for a precise footprint.
-     *
-     * For ResourceKey entries we resolve the Structure object from the level's
-     * registry then call getStructureAt. This checks structure starts at chunk
-     * resolution, which is slightly coarser but is the correct API when we
-     * have no TagKey.
-     */
-    private static boolean matchesAt(StructureManager mgr, ServerLevel level,
-                                     BlockPos pos, StructurePolicy.Entry entry) {
-
-        Map<Structure, LongSet> all = mgr.getAllStructuresAt(pos);
-        if (all.isEmpty()) return false;
-
-        if (entry.tagKey != null) {
-            // check if any found structure is a member of the tag
-            return all.keySet().stream().anyMatch(structure ->
-                    level.registryAccess()
-                            .registryOrThrow(Registries.STRUCTURE)
-                            .getHolderOrThrow(
-                                    level.registryAccess()
-                                            .registryOrThrow(Registries.STRUCTURE)
-                                            .getResourceKey(structure).orElseThrow()
-                            )
-                            .is(entry.tagKey)
-            );
-        } else {
-            // check if any found structure matches the resource key
-            return all.keySet().stream().anyMatch(structure ->
-                    level.registryAccess()
-                            .registryOrThrow(Registries.STRUCTURE)
-                            .getResourceKey(structure)
-                            .map(key -> key.equals(entry.resourceKey))
-                            .orElse(false)
-            );
-        }
+    private static boolean matches(Map<Structure, LongSet> found, ServerLevel level, StructurePolicy.Entry entry) {
+        Registry<Structure> registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        return found.keySet().stream().map(registry::wrapAsHolder)
+                .anyMatch(structure -> entry.tagKey != null
+                        ? structure.is(entry.tagKey) : structure.is(entry.resourceKey));
     }
 
     // =========================================================================

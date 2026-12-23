@@ -19,19 +19,13 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.EstateTypeRegistry;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerPlayer;
 
-import java.util.*;
+import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
@@ -39,99 +33,22 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/27/2026
  */
 public class SplitSubCommand implements SubCommand {
+
     static final String SPLIT = "split";
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(SPLIT)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_PARCEL_NAMES_MORE_THAN_ONE)
-                                .executes(source -> {
-                                    return split(source.getSource(),
-                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                            StringArgumentType.getString(source, PARCEL_NAME));
-                                })
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(SPLIT).then(whose.then(SubCommand.text(ESTATE_NAME,
+                        whose.estates((context, estate) -> estate.parcels().size() > 1))
+                .then(SubCommand.text(PARCEL_NAME, whose.parcels(ESTATE_NAME))
+                        .executes(whose.run((context, ownerId) -> split(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME), SubCommand.get(context, PARCEL_NAME)))))));
     }
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return  Commands.literal(SPLIT)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_ESTATE_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_NAMES)
-                                .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                        .suggests(OPS_OWNER_ESTATE_PARCEL_NAMES)
-                                        .executes(source -> {
-                                            return split(source.getSource(),
-                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    StringArgumentType.getString(source, PARCEL_NAME));
-                                        })
-                                )
-                        )
-                );
-    }
-
-    public static int split(CommandSourceStack source, String estateName, String parcelName) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return split(source, player.getScoreboardName(), estateName, parcelName);
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred joing estates:", e);
-            unexpectedError(source);
-            return -1;
-        }
-    }
-
-    public static int split(CommandSourceStack source, String ownerName, String estateName, String parcelName) {
-        Optional<UUID> player = getPlayerUuid(source, ownerName);
-        if (player.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-
-        Set<Estate> estates = EstateRegistry.findByOwner(player.get());
-        Optional<Estate> estate = estates.stream().filter(est -> est.getName().equalsIgnoreCase(estateName)).findFirst();
-
-        List<String> names = new ArrayList<>();
-        if (estate.isEmpty()) {
-            failure(source, "estate.split.failure");
-            return -1;
-        }
-
-        Set<Parcel> parcels = ParcelRegistry.findAllByEstateId(estate.get().getId());
-        if (parcels.size() <= 1) {
-            failure(source, "estate.split.single_parcel.failure");
-            return -1;
-        }
-        Optional<Parcel> parcel = parcels.stream().filter(p -> p.getName().equalsIgnoreCase(parcelName)).findFirst();
-        if (parcel.isEmpty()) {
-            failure(source, "estate.split.failure");
-            return -1;
-        }
-
-        // create new estate
-        Estate estateContext = EstateTypeRegistry.create(estate.get().isNation()
-                ? EstateTypeRegistry.NATION_ESTATE_TYPE : EstateTypeRegistry.ESTATE_TYPE);
-        estateContext.setParcelType(estate.get().getParcelType());
-        estateContext.setOwnerId(estate.get().getOwnerId());
-        estateContext.setName(estate.get().defaultName(player.get()));
-        estateContext.setBlockWhitelist(estate.get().getBlockWhitelist());
-        estateContext.setBlockTagWhitelist(estate.get().getBlockTagWhitelist());
-        estateContext.setItemWhitelist(estate.get().getItemWhitelist());
-        estateContext.setItemTagWhitelist(estate.get().getItemTagWhitelist());
-        // move the parcel to the new estate. this also registers the estate
-        ParcelRegistry.unregisterParcel(source.getLevel(), parcel.get());
-        parcel.get().setEstate(estateContext);
-        ParcelRegistry.register(source.getLevel(), parcel.get());
-
-        sendSuccess(source, "estate.split.success");
-        save(source.getLevel());
-        return 1;
+    /** The parcel becomes an estate of its own, with the same settings. */
+    private static int split(CommandSourceStack source, UUID ownerId, String estateName, String parcelName) {
+        return withParcel(source, ownerId, estateName, parcelName, "estate.split.failure", holding ->
+                finish(source, Claims.service().split(Actor.player(ownerId), holding.parcel().id()),
+                        "estate.split.failure", "estate.split.success"));
     }
 }

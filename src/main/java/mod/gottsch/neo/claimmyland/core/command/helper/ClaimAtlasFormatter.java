@@ -1,7 +1,8 @@
 package mod.gottsch.neo.claimmyland.core.command.helper;
 
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
+import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.gottschcore.spatial.ICoords;
 import net.minecraft.ChatFormatting;
@@ -10,14 +11,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.Filterable;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 /**
  * Builds written-book pages for the Claim Atlas. Parcels are grouped by
@@ -40,7 +37,7 @@ public final class ClaimAtlasFormatter {
     private ClaimAtlasFormatter() {}
 
     public static List<Filterable<Component>> buildPages(
-            ServerLevel level, List<Parcel> owned, String currentDimension) {
+            List<Estate> owned, String currentDimension) {
 
         List<Component> lines = new ArrayList<>();
 
@@ -53,65 +50,51 @@ public final class ClaimAtlasFormatter {
             lines.add(Component.literal("No claims yet.")
                     .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
         } else {
-            Map<UUID, List<Parcel>> grouped = groupByEstate(owned);
-            for (Map.Entry<UUID, List<Parcel>> entry : grouped.entrySet()) {
-                Estate estate = entry.getValue().get(0).getEstate();
+            for (Estate estate : owned) {
                 lines.add(buildEstateHeader(estate));
-                for (Parcel parcel : entry.getValue()) {
-                    lines.addAll(buildParcelLines(parcel, currentDimension));
+                for (Parcel parcel : estate.parcels()) {
+                    lines.addAll(buildParcelLines(parcel, estate.type(), currentDimension));
                 }
                 lines.add(Component.literal(""));  // separator between estates
             }
         }
-
         return paginate(lines);
     }
 
     /* -------------------------------------------------------------------- */
 
-    private static Map<UUID, List<Parcel>> groupByEstate(List<Parcel> parcels) {
-        // LinkedHashMap preserves encounter order; v3.0 will introduce explicit sorting.
-        Map<UUID, List<Parcel>> grouped = new LinkedHashMap<>();
-        for (Parcel parcel : parcels) {
-            if (parcel.getEstate() == null) continue;
-            grouped.computeIfAbsent(parcel.getEstate().getId(), k -> new ArrayList<>())
-                    .add(parcel);
-        }
-        return grouped;
-    }
-
     private static Component buildEstateHeader(Estate estate) {
         // Estate name colored by the estate's parcel-type hue, bolded.
-        MutableComponent line = Component.literal(estate.getName())
-                .withStyle(styleFor(estate.getParcelType()).withBold(true));
+        MutableComponent line = Component.literal(estate.name())
+                .withStyle(styleFor(estate.type()).withBold(true));
         line.append(Component.literal(" "));
-        line.append(FormatterConstants.hoverableUuid(estate.getId()));
+        line.append(FormatterConstants.hoverableUuid(estate.id()));
         return line;
     }
 
-    private static List<Component> buildParcelLines(Parcel parcel, String currentDimension) {
+    private static List<Component> buildParcelLines(Parcel parcel, EstateType type, String currentDimension) {
         List<Component> out = new ArrayList<>();
 
         // Line 1: bullet + name (color-coded by type) + [tp] (same-dim only) + uuid hover
         // Bullet sits flush-left; no leading indent.
         MutableComponent line1 = Component.literal("\u2022 ")
                 .withStyle(ChatFormatting.DARK_GRAY);
-        line1.append(Component.literal(parcel.getName())
-                .withStyle(styleFor(parcel.getType())));
+        line1.append(Component.literal(parcel.name())
+                .withStyle(styleFor(type)));
 
-        if (currentDimension.equals(parcel.getDimension())) {
+        if (currentDimension.equals(parcel.dimension())) {
             line1.append(Component.literal(" "));
             line1.append(buildTpButton(parcel));
         }
 
         line1.append(Component.literal(" "));
-        line1.append(FormatterConstants.hoverableUuid(parcel.getId()));
+        line1.append(FormatterConstants.hoverableUuid(parcel.id()));
         out.add(line1);
 
         // Line 2: 2-space indent, dimension + min-coords
-        ICoords min = parcel.getMinCoords();
+        ICoords min = FormatterConstants.getMinCoords(parcel);
         MutableComponent line2 = Component.literal("  ")
-                .append(Component.literal(shortenDimension(parcel.getDimension()))
+                .append(Component.literal(shortenDimension(parcel.dimension()))
                         .withStyle(ChatFormatting.DARK_GREEN))
                 .append(Component.literal(" "))
                 .append(Component.literal(min.toShortString())
@@ -122,7 +105,7 @@ public final class ClaimAtlasFormatter {
     }
 
     private static Component buildTpButton(Parcel parcel) {
-        ICoords min = parcel.getMinCoords();
+        ICoords min = FormatterConstants.getMinCoords(parcel);
         String command = "/tp @s " + min.getX() + " ~ " + min.getZ();
 
         HoverEvent hover = new HoverEvent(HoverEvent.Action.SHOW_TEXT,
@@ -145,14 +128,8 @@ public final class ClaimAtlasFormatter {
      * <p>Returned as a non-bold style. Callers bold it if needed (estate
      * headers do; parcel names don't).
      */
-    private static Style styleFor(ParcelType type) {
-        if (type == null) return Style.EMPTY.withColor(ChatFormatting.WHITE);
-        return switch (type) {
-            case NATION  -> Style.EMPTY.withColor(ChatFormatting.BLUE);
-            case ZONE    -> Style.EMPTY.withColor(ChatFormatting.YELLOW);
-            case CITIZEN -> Style.EMPTY.withColor(ChatFormatting.LIGHT_PURPLE);
-            case NONE, PLAYER  -> Style.EMPTY.withColor(ChatFormatting.GREEN);
-        };
+    private static Style styleFor(EstateType type) {
+        return Style.EMPTY.withColor(FormatterConstants.getColor(type));
     }
 
     private static String shortenDimension(String dim) {

@@ -19,21 +19,22 @@
 
 package mod.gottsch.neo.claimmyland.core.command.helper;
 
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
+import mod.gottsch.neo.claimmyland.core.claim.Bounds;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
+import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.util.LangUtil;
 import mod.gottsch.neo.gottschcore.spatial.Coords;
 import mod.gottsch.neo.gottschcore.spatial.ICoords;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.*;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.level.ChunkPos;
 import org.apache.commons.lang3.StringUtils;
 
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -110,7 +111,7 @@ class FormatterConstants {
     static Style playerEstateDetailsStyle(String estateName) {
         return Style.EMPTY
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                        "/cml estate details " + estateName))
+                        "/cml estate details \"" + estateName + "\""))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                         Component.translatable(LangUtil.tooltip("estate.details"))));
     }
@@ -118,86 +119,56 @@ class FormatterConstants {
     static Style opsEstateDetailsStyle(String ownerName, String estateName) {
         return Style.EMPTY
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
-                        "/cml estate details " + ownerName + " \"" + estateName + "\""))
+                        "/cml-ops estate details " + ownerName + " \"" + estateName + "\""))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                         Component.translatable(LangUtil.tooltip("estate.details"))));
     }
 
     // ===== COLOR RESOLUTION =====
 
-    static ChatFormatting getEstateColor(Estate estate) {
-        if (isPlayer(estate))  return ChatFormatting.GREEN;
-        if (isCitizen(estate)) return ChatFormatting.LIGHT_PURPLE;
-        if (isNation(estate))  return ChatFormatting.BLUE;
-        return ChatFormatting.YELLOW;
+    static ChatFormatting getColor(EstateType type) {
+        return switch (type) {
+            case PERSONAL -> ChatFormatting.GREEN;
+            case CITIZEN -> ChatFormatting.LIGHT_PURPLE;
+            case NATION -> ChatFormatting.BLUE;
+            case ZONE -> ChatFormatting.YELLOW;
+            case PARK -> ChatFormatting.DARK_GREEN;
+        };
     }
 
-    static ChatFormatting getParcelColor(Parcel parcel) {
-        if (isPlayer(parcel))  return ChatFormatting.GREEN;
-        if (isCitizen(parcel)) return ChatFormatting.LIGHT_PURPLE;
-        if (isNation(parcel))  return ChatFormatting.BLUE;
-        return ChatFormatting.YELLOW;
+    /** What players call a type. */
+    static String getTypeName(EstateType type) {
+        return switch (type) {
+            case PERSONAL -> "Player";
+            case CITIZEN -> "Citizen";
+            case NATION -> "Nation";
+            case ZONE -> "Zone";
+            case PARK -> "Park";
+        };
     }
 
-    // ===== ESTATE TYPE PREDICATES =====
-
-    static boolean isNation(Estate estate) {
-        return estate.getParcelType() == ParcelType.NATION;
+    /** A grey label with a white value behind it. */
+    static Component line(String indent, String label, String value) {
+        return Component.literal(indent)
+                .append(Component.literal(label).withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(value).withStyle(ChatFormatting.WHITE));
     }
 
-    static boolean isCitizen(Estate estate) {
-        return estate.getParcelType() == ParcelType.CITIZEN;
+    // ===== LAND =====
+
+    static ICoords getMinCoords(Parcel parcel) {
+        Bounds bounds = parcel.footprint().bounds();
+        return Coords.of(bounds.minX(), parcel.minY(), bounds.minZ());
     }
 
-    static boolean isZone(Estate estate) {
-        return estate.getParcelType() == ParcelType.ZONE;
+    static ICoords getMaxCoords(Parcel parcel) {
+        Bounds bounds = parcel.footprint().bounds();
+        return Coords.of(bounds.maxX(), parcel.maxY(), bounds.maxZ());
     }
 
-    static boolean isPlayer(Estate estate) {
-        return estate.getParcelType() == ParcelType.PLAYER;
-    }
-
-    // ===== PARCEL TYPE PREDICATES =====
-
-    static boolean isNation(Parcel parcel) {
-        return parcel.getType() == ParcelType.NATION;
-    }
-
-    static boolean isCitizen(Parcel parcel) {
-        return parcel.getType() == ParcelType.CITIZEN;
-    }
-
-    static boolean isZone(Parcel parcel) {
-        return parcel.getType() == ParcelType.ZONE;
-    }
-
-    static boolean isPlayer(Parcel parcel) {
-        return parcel.getType() == ParcelType.PLAYER;
-    }
-
-    // ===== SPATIAL UTILITIES =====
-
-    /**
-     * returns the smallest X, Y, and Z found across all positions in the set.
-     * Note: the returned coords are not necessarily from the same ICoords instance.
-     *
-     * @param coordsSet a non-empty set of ICoords
-     * @return an ICoords of [minX, minY, minZ], or empty if the set is empty
-     */
-    static Optional<ICoords> getMinXZ(Set<ICoords> coordsSet) {
-        if (coordsSet == null || coordsSet.isEmpty()) return Optional.empty();
-
-        int minX = Integer.MAX_VALUE;
-        int minY = Integer.MAX_VALUE;
-        int minZ = Integer.MAX_VALUE;
-
-        for (ICoords coords : coordsSet) {
-            if (coords.getX() < minX) minX = coords.getX();
-            if (coords.getY() < minY) minY = coords.getY();
-            if (coords.getZ() < minZ) minZ = coords.getZ();
-        }
-
-        return Optional.of(Coords.of(minX, minY, minZ));
+    static String formatSize(Parcel parcel) {
+        Bounds bounds = parcel.footprint().bounds();
+        return bounds.width() + "x" + parcel.height() + "x" + bounds.length();
     }
 
     /**
@@ -398,11 +369,11 @@ class FormatterConstants {
         return Component.literal(" " + ICON_DELETE).withStyle(style);
     }
 
-    static Component estateRemoveIconOps(String ownerName, String nationName, String zoneName) {
+    static Component estateRemoveIconOps(String ownerName, String zoneName) {
         Style style = Style.EMPTY
                 .withColor(ChatFormatting.RED)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND,
-                        "/cml-ops estate remove " + ownerName + " \"" + nationName + "\" \"" + zoneName + "\""))
+                        "/cml-ops estate remove " + ownerName + " \"" + zoneName + "\""))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                         Component.literal("Remove this zone estate")));
         return Component.literal(" " + ICON_DELETE).withStyle(style);

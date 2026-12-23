@@ -19,20 +19,13 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
 import mod.gottsch.neo.claimmyland.core.command.helper.CommandResponseFormatter;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerPlayer;
 
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -41,91 +34,19 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/19/2026
  */
 public class RenameEstateSubCommand implements SubCommand {
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(RENAME)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(NEW_NAME, StringArgumentType.string())
-                                .executes(source -> {
-                                    return rename(source.getSource(),
-                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                            StringArgumentType.getString(source, NEW_NAME));
-                                })
-                        )
-                );
-    }
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(RENAME)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_ESTATE_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_NAMES)
-                                .then(Commands.argument(NEW_NAME, StringArgumentType.string())
-                                        .executes(source -> {
-                                            return rename(source.getSource(),
-                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    StringArgumentType.getString(source, NEW_NAME));
-                                        })
-                                )
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(RENAME).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .then(SubCommand.text(NEW_NAME)
+                        .executes(whose.run((context, ownerId) -> rename(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME), SubCommand.get(context, NEW_NAME)))))));
     }
 
-    public static int rename(CommandSourceStack source, String estateName, String newName) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return rename(source, player.getScoreboardName(), estateName, newName);
-        } catch (Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred renaming estate:", e);
-            unexpectedError(source);
-            return 0;
-        }
-    }
-
-    public static int rename(CommandSourceStack source, String ownerName, String estateName, String newName) {
-        Optional<UUID> player = CommandHelper.getPlayerUuid(source, ownerName);
-        if (player.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-
-        Set<Estate> estates = EstateRegistry.findByOwner(player.get());
-        Optional<Estate> estate = estates.stream().filter(est -> est.getName().equalsIgnoreCase(estateName)).findFirst();
-
-        if (estate.isEmpty()) {
-            failure(source, "estate.rename.failure");
-            return -1;
-        }
-
-        if (EstateRegistry.hasName(newName)) {
-            failure(source, "estate.rename.exists.failure");
-            return -1;
-        }
-
-        String oldName = estate.get().getName();
-        UUID estateId = estate.get().getId();
-
-        estate.get().setName(newName);
-
-        estate.get().findParcels().forEach(parcel ->
-                CMLNetwork.syncParcelToTrackingPlayers(source.getLevel(), parcel));
-
-        // TRACKING_CHUNK excludes the executing player — send directly to them.
-        ServerPlayer serverPlayer = source.getLevel().getServer().getPlayerList().getPlayer(player.get());
-        if (serverPlayer != null) {
-            estate.get().findParcels().forEach(parcel ->
-                    CMLNetwork.syncParcelToPlayer(source.getLevel(), serverPlayer, parcel));
-        }
-
-        sendLines(source,
-                CommandResponseFormatter.formatEstateRenamed(oldName, newName, estateId));
-
-        save(source.getLevel());
-
-        return 1;
+    private static int rename(CommandSourceStack source, UUID ownerId, String estateName, String newName) {
+        return withEstate(source, ownerId, estateName, "estate.rename.failure", estate ->
+                finish(source, Claims.service().rename(Actor.player(ownerId), estate.id(), newName),
+                        "estate.rename.failure", renamed -> sendLines(source, CommandResponseFormatter
+                                .formatEstateRenamed(estate.name(), renamed.name(), estate.id()))));
     }
 }

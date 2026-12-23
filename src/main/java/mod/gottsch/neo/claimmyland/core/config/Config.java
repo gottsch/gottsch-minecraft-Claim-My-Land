@@ -203,12 +203,19 @@ public class Config extends AbstractConfig {
 		public ModConfigSpec.BooleanValue foundationStoneCentered;
 		public ModConfigSpec.BooleanValue enableDeedLoot;
 		public final ModConfigSpec.ConfigValue<List<? extends String>> opsList;
+		public final ModConfigSpec.BooleanValue nationOutposts;
+		public final ModConfigSpec.IntValue nationReserveRadius;
+		public final ModConfigSpec.IntValue maxParcelSide;
+		public final ModConfigSpec.IntValue maxParcelsPerEstate;
+		public final ModConfigSpec.IntValue maxNationArea;
+		public final ModConfigSpec.IntValue maxAreaPerPlayer;
 
 		General(final ModConfigSpec.Builder builder) {
 			builder.comment(CATEGORY_DIV, " General properties for Protect It  mod.", CATEGORY_DIV).push(GENERAL_CATEGORY);
 
 			parcelsPerPlayer = builder
-					.comment(" The number of parcels each player can own per world.")
+					.comment(" The number of estates each player can own per world. An estate is one or more parcels under one name.",
+							" Zones and citizens in a player's own nation do not count.")
 					.defineInRange("parcelsPerPlayer", 5, 1, 100);
 			opsPermissionLevel = builder
 					.comment(" The permission level required to be Ops within Claim My Land.","This is not the op-permission-level that is set in the server.propeties.",
@@ -254,6 +261,40 @@ public class Config extends AbstractConfig {
 							"Format: UUID strings e.g. [\"550e8400-e29b-41d4-a716-446655440000\"]",
 							"Default: empty list.")
 					.defineListAllowEmpty("opsList", Collections.emptyList(), o -> o instanceof String);
+
+			nationOutposts = builder
+					.comment("If true, a nation may have land that does not touch the rest of the nation.",
+							"Outposts that exist already are kept when this is turned off.",
+							"Default: true.")
+					.define("nationOutposts", true);
+
+			nationReserveRadius = builder
+					.comment("Extra blocks that nations of different owners must leave between them, so that both can grow.",
+							"Only used if it is larger than nationParcelBufferRadius.",
+							"Default: 0.")
+					.defineInRange("nationReserveRadius", 0, 0, 512);
+
+			maxParcelSide = builder
+					.comment("The widest and longest that any one parcel may be, in blocks, whatever its deed allows.",
+							"Default: 2048.")
+					.defineInRange("maxParcelSide", 2048, 16, 16384);
+
+			maxParcelsPerEstate = builder
+					.comment("The number of parcels that may share one estate name.",
+							"Default: 64.")
+					.defineInRange("maxParcelsPerEstate", 64, 1, 1024);
+
+			maxNationArea = builder
+					.comment("The most land one nation may have, in blocks of ground (length x width) of all its parcels together.",
+							"0 means there is no limit.",
+							"Default: 0.")
+					.defineInRange("maxNationArea", 0, 0, Integer.MAX_VALUE);
+
+			maxAreaPerPlayer = builder
+					.comment("The most land one player may claim, in blocks of ground (length x width) of all estates together.",
+							"0 means there is no limit.",
+							"Default: 0.")
+					.defineInRange("maxAreaPerPlayer", 0, 0, Integer.MAX_VALUE);
 
 			enableDeedLoot = builder
 					.comment("If true, deeds can appear in loot tables (chests, mob drops, fishing, etc.).",

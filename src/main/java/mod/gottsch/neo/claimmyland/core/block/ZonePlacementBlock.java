@@ -20,30 +20,19 @@
 package mod.gottsch.neo.claimmyland.core.block;
 
 import com.mojang.serialization.MapCodec;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.block.entity.ZonePlacementBlockEntity;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.gottschcore.spatial.Coords;
-import mod.gottsch.neo.gottschcore.spatial.ICoords;
+import mod.gottsch.neo.claimmyland.core.item.MarkerItem;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.VoxelShape;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * @author Mark Gottschling on Oct 15, 2024
  */
-public class ZonePlacementBlock extends BaseEntityBlock {
-    private static final VoxelShape SHAPE = Block.box(5, 0, 5, 11D, 16D, 11D);
+public class ZonePlacementBlock extends PlacementBlock {
+
+    private static final MapCodec<ZonePlacementBlock> CODEC = simpleCodec(ZonePlacementBlock::new);
 
     public ZonePlacementBlock(Properties properties) {
         super(properties);
@@ -51,83 +40,16 @@ public class ZonePlacementBlock extends BaseEntityBlock {
 
     @Override
     protected MapCodec<? extends BaseEntityBlock> codec() {
-        return ModBlocks.ZONE_PLACEMENT_BLOCK.get().codec();
+        return CODEC;
     }
 
-    @Nullable
+    @Override
+    protected MarkerItem.Mode getMode() {
+        return MarkerItem.Mode.ZONE;
+    }
+
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        ZonePlacementBlockEntity blockEntity = null;
-        try {
-            blockEntity = new ZonePlacementBlockEntity(pos, state);
-        }
-        catch(Exception e) {
-            ClaimMyLand.LOGGER.error("error", e);
-        }
-
-        return blockEntity;
-    }
-
-    @Override
-    public RenderShape getRenderShape(BlockState state) {
-        return RenderShape.MODEL;
-    }
-
-    @Override
-    public VoxelShape getShape(BlockState state, BlockGetter getter, BlockPos pos, CollisionContext context) {
-        return SHAPE;
-    }
-
-//    @Override
-//    public boolean onDestroyedByPlayer(BlockState state, Level level, BlockPos pos, Player player,
-//                                       boolean willHarvest, FluidState fluid) {
-//        if (WorldInfo.isClientSide(level)) {
-//            return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
-//        }
-//        BlockEntity be = level.getBlockEntity(pos);
-//        if (be instanceof ZonePlacementBlockEntity zbe) {
-//            if (zbe.getCoords1() != null && zbe.getCoords1() != Coords.EMPTY
-//                    && zbe.getCoords2() != null && zbe.getCoords2() != Coords.EMPTY) {
-//                ICoords coords1 = zbe.getCoords1();
-//                ICoords coords2 = zbe.getCoords2();
-//                // remove the companion placement block if it still exists
-//                if (!coords1.toPos().equals(pos)
-//                        && level.getBlockState(coords1.toPos()).is(ModBlocks.ZONE_PLACEMENT_BLOCK.get())) {
-//                    level.setBlock(coords1.toPos(), Blocks.AIR.defaultBlockState(), 3);
-//                }
-//                if (!coords2.toPos().equals(pos)
-//                        && level.getBlockState(coords2.toPos()).is(ModBlocks.ZONE_PLACEMENT_BLOCK.get())) {
-//                    level.setBlock(coords2.toPos(), Blocks.AIR.defaultBlockState(), 3);
-//                }
-//            }
-//        }
-//        return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
-//    }
-
-    @Override
-    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (state.getBlock() != newState.getBlock()) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof ZonePlacementBlockEntity zbe
-                    && zbe.getCoords1() != null && zbe.getCoords1() != Coords.EMPTY
-                    && zbe.getCoords2() != null && zbe.getCoords2() != Coords.EMPTY) {
-
-                // remove visual preview border from client
-                if (level instanceof ServerLevel serverLevel && zbe.getParcelId() != null) {
-                    CMLNetwork.removePreviewParcelFromTracking(serverLevel, zbe.getParcelId(), pos);
-                }
-
-                // remove the companion placement block
-                ICoords coords1 = zbe.getCoords1();
-                ICoords coords2 = zbe.getCoords2();
-                if (!coords1.toPos().equals(pos) && level.getBlockState(coords1.toPos()).is(ModBlocks.ZONE_PLACEMENT_BLOCK.get())) {
-                    level.setBlock(coords1.toPos(), Blocks.AIR.defaultBlockState(), 3);
-                }
-                if (!coords2.toPos().equals(pos) && level.getBlockState(coords2.toPos()).is(ModBlocks.ZONE_PLACEMENT_BLOCK.get())) {
-                    level.setBlock(coords2.toPos(), Blocks.AIR.defaultBlockState(), 3);
-                }
-            }
-            super.onRemove(state, level, pos, newState, isMoving);
-        }
+        return new ZonePlacementBlockEntity(pos, state);
     }
 }

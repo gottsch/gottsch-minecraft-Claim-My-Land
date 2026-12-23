@@ -19,113 +19,125 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
+import mod.gottsch.neo.claimmyland.core.claim.Reason;
+import mod.gottsch.neo.claimmyland.core.config.Config;
 import mod.gottsch.neo.claimmyland.core.item.DeedFactory;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
+import mod.gottsch.neo.claimmyland.server.ClaimMessages;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.gottschcore.spatial.Box;
 import mod.gottsch.neo.gottschcore.spatial.Coords;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 import java.util.Optional;
 
-import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.failure;
+import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
 /**
+ * Makes deeds of any size.
+ *
  * @author by Mark Gottschling on 3/2/2026
  */
-public abstract class DeedsSubCommand implements ArgumentSubCommand {
+public class DeedsSubCommand implements SubCommand {
 
-    public static final String DEED_TYPE = "deed_type";
-    public static final String POS = "pos";
-    public static final String X_SIZE = "x_size";
-    public static final String Y_SIZE_UP = "y_size_up";
-    public static final String Y_SIZE_DOWN = "y_size_down";
-    public static final String Z_SIZE = "z_size";
+    public static final String DEED = "deed";
+    private static final String NATION_ESTATE_NAME = "nation_estate_name";
+    private static final String X_SIZE = "x_size";
+    private static final String Y_SIZE_UP = "y_size_up";
+    private static final String Y_SIZE_DOWN = "y_size_down";
+    private static final String Z_SIZE = "z_size";
 
-
-    /*
-     * ops versions
-     */
-    protected int generateDeed(CommandSourceStack source, ParcelType deedType, int xSize, int ySizeUp, int ySizeDown, int zSize) {
-        return generateDeed(source, deedType, xSize, ySizeUp, ySizeDown, zSize, null);
+    /** Makes the deed, or an empty stack after saying why not. */
+    @FunctionalInterface
+    private interface Maker {
+        ItemStack make(CommandContext<CommandSourceStack> context, Box size);
     }
 
-    protected int generateDeed(CommandSourceStack source, ParcelType type, int xSize, int ySizeUp, int ySizeDown, int zSize, String nationName) {
-        Optional<Estate> optionalEstate = EstateRegistry.findByName(nationName);
-
-        // validations
-        if ((type == ParcelType.CITIZEN) && optionalEstate.isEmpty()) {
-            failure(source, "deed.citizen.nationId_required");
-            return -1;
+    /** Players make citizen deeds for their own nations. Ops make any deed, for any nation. */
+    @Override
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        SuggestionProvider<CommandSourceStack> nations = whose == Whose.OWN ? whose.nations()
+                : (context, builder) -> Whose.suggest(builder, Claims.store().all().stream()
+                        .filter(estate -> estate.type() == EstateType.NATION).map(Estate::name));
+        LiteralArgumentBuilder<CommandSourceStack> types = Commands.literal(NEW)
+                .then(Commands.literal(ParcelType.CITIZEN.toString())
+                        .then(sizes(SubCommand.text(NATION_ESTATE_NAME, nations), (context, size) ->
+                                citizenDeed(context, size, whose))));
+        if (whose == Whose.NAMED) {
+            types.then(sizes(Commands.literal(ParcelType.PLAYER.toString()), (context, size) ->
+                            DeedFactory.createPlayerDeed(size)))
+                    .then(sizes(Commands.literal(ParcelType.NATION.toString()), (context, size) ->
+                            DeedFactory.createNationDeed(context.getSource().getLevel(), size)));
         }
-
-        // validate sizes
-        if (!isValidSize(source, xSize, ySizeUp, ySizeDown, zSize)) {
-            return -1;
-        }
-
-        // resolve nation estate only when needed
-        Result<Estate> nationResult = resolveNationEstate(source, type, nationName);
-        if (nationResult.isFailure()) {
-            return -1;
-        }
-
-        // create a relative sized Box
-        Box size = new Box(Coords.of(0, -ySizeDown, 0), Coords.of(xSize-1, ySizeUp-1, zSize-1));
-
-        // pass the result straight through - spawnDeed only calls getValue() for CITIZEN type
-        return spawnDeed(source, type, size, nationResult);
+        return Commands.literal(DEED).then(types);
     }
 
-    private boolean isValidSize(CommandSourceStack source, int xSize, int ySizeUp, int ySizeDown, int zSize) {
-        if (xSize < 2 || (ySizeUp + ySizeDown) < 2 || zSize < 2) {
+    private static ArgumentBuilder<CommandSourceStack, ?> sizes(ArgumentBuilder<CommandSourceStack, ?> before,
+                                                                Maker maker) {
+        return before.then(size(X_SIZE).then(size(Y_SIZE_UP).then(size(Y_SIZE_DOWN)
+                .then(size(Z_SIZE).executes(context -> give(context, maker))))));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Integer> size(String name) {
+        return Commands.argument(name, IntegerArgumentType.integer());
+    }
+
+    private static int give(CommandContext<CommandSourceStack> context, Maker maker) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        int width = IntegerArgumentType.getInteger(context, X_SIZE);
+        int up = IntegerArgumentType.getInteger(context, Y_SIZE_UP);
+        int down = IntegerArgumentType.getInteger(context, Y_SIZE_DOWN);
+        int length = IntegerArgumentType.getInteger(context, Z_SIZE);
+        int widest = Config.SERVER.general.maxParcelSide.get();
+        if (width < 2 || length < 2 || (long) up + down < 2) {
             failure(source, "deed.too_small");
-            return false;
+            return FAILED;
         }
-        if (source.getLevel().isOutsideBuildHeight(ySizeUp + ySizeDown)) {
+        if (width > widest || length > widest) {
+            sendFailure(source, "deed.generate.failure", ClaimMessages.key(Reason.TOO_WIDE));
+            return FAILED;
+        }
+        if ((long) up + down > source.getLevel().getHeight()) {
             failure(source, "deed.outside_world_boundaries");
-            return false;
+            return FAILED;
         }
-        return true;
+        ItemStack deed = maker.make(context,
+                new Box(Coords.of(0, -down, 0), Coords.of(width - 1, up - 1, length - 1)));
+        if (deed.isEmpty()) {
+            return FAILED;
+        }
+        ItemHandlerHelper.giveItemToPlayer(player, deed);
+        return DONE;
     }
 
-    private Result<Estate> resolveNationEstate(CommandSourceStack source, ParcelType type, String nationName) {
-        if (type != ParcelType.CITIZEN) {
-            return Result.empty();
+    private static ItemStack citizenDeed(CommandContext<CommandSourceStack> context, Box size, Whose whose) {
+        String name = SubCommand.get(context, NATION_ESTATE_NAME);
+        ServerPlayer player = context.getSource().getPlayer();
+        Optional<Estate> nation = Claims.store().all().stream()
+                .filter(estate -> estate.type() == EstateType.NATION && estate.name().equalsIgnoreCase(name))
+                .findFirst();
+        if (nation.isEmpty()) {
+            failure(context.getSource(), "deed.citizen.nation_not_found");
+            return ItemStack.EMPTY;
         }
-        if (nationName == null || nationName.isBlank()) {
-             failure(source, "deed.citizen.nationId_required");
-            return Result.failure();
+        if (whose == Whose.OWN && (player == null || !player.getUUID().equals(nation.get().ownerId()))) {
+            failure(context.getSource(), "estate.nation.not_owner");
+            return ItemStack.EMPTY;
         }
-        Optional<Estate> estate = EstateRegistry.findByName(nationName);
-        if (estate.isEmpty()) {
-            failure(source, "deed.citizen.nation_not_found");
-            return Result.failure();
-        }
-        return Result.success(estate.get());
-    }
-
-    private int spawnDeed(CommandSourceStack source, ParcelType type, Box size, Result<Estate> nationResult) {
-        try {
-            ItemStack deed = switch (type) {
-                case PLAYER -> DeedFactory.createPlayerDeed(size);
-                case NATION -> DeedFactory.createNationDeed(source.getLevel(), size);
-                case CITIZEN -> DeedFactory.createCitizenDeed(size, nationResult.getValue().getId(), nationResult.getValue().getName());
-                case ZONE -> ItemStack.EMPTY;
-                default -> ItemStack.EMPTY;
-            };
-
-            if (deed != ItemStack.EMPTY) {
-                source.getPlayerOrException().getInventory().add(deed);
-            }
-        } catch (Exception e) {
-            ClaimMyLand.LOGGER.error("error while generating deed:", e);
-            failure(source, "deed.generate.failure");
-            return -1;
-        }
-        return 1;
+        return DeedFactory.createCitizenDeed(size, nation.get().id(), nation.get().name());
     }
 }

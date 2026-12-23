@@ -35,10 +35,6 @@ import net.minecraft.world.entity.player.Player;
  *         CommandResponseFormatter.formatWhitelistAdded(WhitelistType.BLOCK, entryName, estateName, estateId));
  * </pre>
  *
- * <p>Tool classes that previously held private {@code sendError()} / {@code sendSuccess()}
- * helpers (e.g. {@code ZoningTool}, {@code CitizenTool}) should delete those helpers and
- * call this class directly instead.
- *
  * @see CommandHelper
  * @see CommandResponseFormatter
  */

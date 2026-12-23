@@ -19,20 +19,15 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.NationEstate;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
-import mod.gottsch.neo.claimmyland.core.parcel.NationalizedParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.core.registry.EstateRegistry;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
 import mod.gottsch.neo.claimmyland.core.util.LangUtil;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -41,11 +36,12 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.server.level.ServerPlayer;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -70,13 +66,9 @@ public class BackupSubCommand implements SubCommand {
         return SharedSuggestionProvider.suggest(names, builder);
     };
 
+    /** Only for ops. */
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return null;
-    }
-
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
         return Commands.literal(BACKUP)
                 .executes(source -> executeBackup(source.getSource()))
                 ///// BACKUP LIST /////
@@ -176,66 +168,29 @@ public class BackupSubCommand implements SubCommand {
         return 1;
     }
 
+    /** Replaces everything. The file is read first, so one that cannot be read changes nothing. */
     private static int executeLoadConfirmed(CommandSourceStack source, String filename) {
         if (ClaimMyLand.getParcelSaver() == null) {
             CommandHelper.sendFailure(source, "backup.disabled");
             return -1;
         }
-
-        File[] files = ClaimMyLand.getParcelSaver().getAvailableSaves();
-        Optional<File> target = Arrays.stream(files)
-                .filter(f -> f.getName().equals(filename))
+        Optional<File> target = Arrays.stream(ClaimMyLand.getParcelSaver().getAvailableSaves())
+                .filter(file -> file.getName().equals(filename))
                 .findFirst();
-
         if (target.isEmpty()) {
             CommandHelper.sendFailure(source, "backup.load.not_found");
             return -1;
         }
-
-        List<Parcel> parcels = ClaimMyLand.getParcelSaver().loadFromFile(target.get());
-        if (parcels == null) {
+        int parcels;
+        try (Reader reader = Files.newBufferedReader(target.get().toPath())) {
+            parcels = Claims.restore(JsonParser.parseReader(reader), filename);
+        } catch (IOException | JsonParseException | IllegalArgumentException e) {
+            ClaimMyLand.LOGGER.error("cannot read the backup {}", filename, e);
             CommandHelper.sendFailure(source, "backup.load.failure");
             return -1;
         }
-
-        // Clear both registries before repopulating
-        EstateRegistry.clear();
-        ParcelRegistry.clear();
-
-        // Sort: NATION first so their estates are in EstateRegistry before
-        // CitizenParcels and ZoneParcels reference the same estate by ID.
-        List<Parcel> sorted = parcels.stream()
-                .sorted(Comparator.comparingInt(p -> p.getType() == ParcelType.NATION ? 0 : 1))
-                .collect(Collectors.toList());
-
-        for (Parcel parcel : sorted) {
-            Estate estate = parcel.getEstate();
-            Optional<Estate> existing = EstateRegistry.get(estate.getId());
-            if (existing.isPresent()) {
-                // Reuse the already-registered estate (shared NationEstate for citizen/zone)
-                parcel.setEstate(existing.get());
-            } else {
-                EstateRegistry.register(estate);
-            }
-            // Re-link nationEstate to the registered NationEstate so all citizen/zone parcels
-            // share the same instance (mirrors the NBT load path via NationalizedParcel.loadNationEstate)
-            if (parcel instanceof NationalizedParcel np && np.getNationEstate() != null) {
-                EstateRegistry.get(np.getNationEstate().getId())
-                        .ifPresent(e -> np.setNationEstate((NationEstate) e));
-            }
-            ParcelRegistry.register(parcel);
-        }
-
-        // Persist restored state so it survives a restart
-        CommandHelper.save(source.getLevel());
-
-        // Sync to all online players
-        for (ServerPlayer player : source.getServer().getPlayerList().getPlayers()) {
-            CMLNetwork.syncAllParcelsToPlayer(player);
-        }
-
         CommandHelper.sendSuccess(source, "backup.load.success", "backup.load.success.body",
-                filename, parcels.size());
+                parcels, filename);
         return 1;
     }
 }

@@ -19,18 +19,13 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.NationEstateContext;
-import mod.gottsch.neo.claimmyland.core.parcel.NationAccessType;
+import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Arrays;
 import java.util.Optional;
@@ -42,82 +37,28 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/25/2026
  */
 public class AccessTypeSubCommand implements SubCommand {
-    public static final SuggestionProvider<CommandSourceStack> ACCESS_TYPES = (source, builder) -> {
-        return SharedSuggestionProvider.suggest(Arrays.stream(NationAccessType.values()).map(NationAccessType::getSerializedName), builder);
-    };
+
+    private static final String ACCESS_TYPE = "access_type";
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal("access_type")
-                .then(Commands.argument(NATION_NAME, StringArgumentType.string())
-                        .suggests(OWNER_NATION_ESTATE_NAMES)
-                        .then(Commands.argument("access_type", StringArgumentType.string())
-                                .suggests(ACCESS_TYPES)
-                                .executes(source -> {
-                                    return accessType(source.getSource(),
-                                            StringArgumentType.getString(source, NATION_NAME),
-                                            StringArgumentType.getString(source, "access_type"));
-                                })
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(ACCESS_TYPE).then(whose.then(SubCommand.text(NATION_NAME, whose.nations())
+                .then(SubCommand.text(ACCESS_TYPE, (context, builder) -> SharedSuggestionProvider.suggest(
+                                Arrays.stream(NationAccess.values()).map(NationAccess::name), builder))
+                        .executes(whose.run((context, ownerId) -> accessType(context.getSource(), ownerId,
+                                SubCommand.get(context, NATION_NAME), SubCommand.get(context, ACCESS_TYPE)))))));
     }
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal("access_type")
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NAMES)
-                .then(Commands.argument(NATION_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NATION_ESTATE_NAMES)
-                        .then(Commands.argument("access_type", StringArgumentType.string())
-                                .suggests(ACCESS_TYPES)
-                                .executes(source -> {
-                                    return accessType(source.getSource(),
-                                            StringArgumentType.getString(source, OWNER_NAME),
-                                            StringArgumentType.getString(source, NATION_NAME),
-                                            StringArgumentType.getString(source, "access_type"));
-                                })
-                        )
-                )
-                );
-    }
-
-    // player version
-    public  int accessType(CommandSourceStack source, String nationName, String accessType) {
-        ServerPlayer player = source.getPlayer();
-        return accessType(source, player.getScoreboardName(), nationName, accessType);
-    }
-
-    public int accessType(CommandSourceStack source, String ownerName, String nationName, String accessTypeName) {
-        try {
-            Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-            if (ownerUuid.isEmpty()) {
-                sendUnableToLocatePlayerMessage(source, ownerName);
-                return -1;
-            }
-
-            Optional<Estate> optionalEstate = CommandHelper.getEstateByOwner(source, ownerUuid.get(), nationName);
-            if (optionalEstate.isEmpty()) {
-                failure(source,"estate.nation.unable_to_locate");
-                return -1;
-            }
-
-            // get the border type
-            NationAccessType accessType = NationAccessType.fromString(accessTypeName.toUpperCase());
-
-            // players version needs to validate that the player owns the nation
-            if (!optionalEstate.get().getOwnerId().equals(ownerUuid.get())) {
-                failure(source, "estate.nation.not_owner");
-                return -1;
-            }
-
-            ((NationEstateContext)optionalEstate.get()).setAccessType(accessType);;
-            save(source.getLevel());
-
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred changing nation border type:", e);
-            unexpectedError(source);
+    private static int accessType(CommandSourceStack source, UUID ownerId, String nationName, String typeName) {
+        Optional<NationAccess> access = Arrays.stream(NationAccess.values())
+                .filter(value -> value.name().equalsIgnoreCase(typeName)).findFirst();
+        if (access.isEmpty()) {
+            failure(source, "estate.access_type.unknown");
+            return FAILED;
         }
-        return 1;
+        return withEstate(source, ownerId, nationName, "estate.access_type.failure", nation ->
+                finish(source, Claims.service().editAccess(Actor.player(ownerId), nation.id(),
+                                policy -> policy.withNationAccess(access.get())),
+                        "estate.access_type.failure", "estate.access_type.success"));
     }
 }

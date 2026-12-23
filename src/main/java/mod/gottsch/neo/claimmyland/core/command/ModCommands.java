@@ -33,7 +33,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 public class ModCommands {
 	@SubscribeEvent
 	public static void onServerStarting(RegisterCommandsEvent event) {
-		OpsCommand.register(event.getDispatcher(), event.getBuildContext());
-		PlayersCommand.register(event.getDispatcher(), event.getBuildContext());
+		OpsCommand.register(event.getDispatcher());
+		PlayersCommand.register(event.getDispatcher());
 	}
 }

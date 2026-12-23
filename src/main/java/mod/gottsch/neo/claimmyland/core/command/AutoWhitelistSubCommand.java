@@ -19,16 +19,13 @@
 package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.EstateFlag;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerPlayer;
 
-import java.util.Optional;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -42,86 +39,26 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  */
 public class AutoWhitelistSubCommand implements SubCommand {
 
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(AUTO)
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(AUTO, BoolArgumentType.bool())
-                                .executes(source -> {
-                                    return autoWhitelist(source.getSource(),
-                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                            BoolArgumentType.getBool(source, AUTO));
-                                })
-                        )
-                );
-    }
+    private static final String AUTO = "auto";
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(AUTO)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NAMES)
-                        .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_ESTATE_NAMES)
-                                .then(Commands.argument(AUTO, BoolArgumentType.bool())
-                                        .executes(source -> {
-                                            return autoWhitelist(source.getSource(),
-                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    BoolArgumentType.getBool(source, AUTO));
-                                        })
-                                )
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(AUTO).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .then(Commands.argument(AUTO, BoolArgumentType.bool())
+                        .executes(whose.run((context, ownerId) -> autoWhitelist(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME),
+                                BoolArgumentType.getBool(context, AUTO)))))));
     }
 
-    // player version — delegates to the ops version using the calling player's name
-    public int autoWhitelist(CommandSourceStack source, String estateName, boolean enabled) {
-        ServerPlayer player = source.getPlayer();
-        return autoWhitelist(source, player.getScoreboardName(), estateName, enabled);
-    }
-
-    // ops version
-    public int autoWhitelist(CommandSourceStack source, String ownerName, String estateName, boolean enabled) {
-        try {
-            Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-            if (ownerUuid.isEmpty()) {
-                sendUnableToLocatePlayerMessage(source, ownerName);
-                return -1;
-            }
-
-            Optional<Estate> optionalEstate = CommandHelper.getEstateByOwner(source, ownerUuid.get(), estateName);
-            if (optionalEstate.isEmpty()) {
-                failure(source, "estate.unable_to_locate");
-                return -1;
-            }
-
-            Estate estate = optionalEstate.get();
-
-            // validate ownership
-            if (!estate.getOwnerId().equals(ownerUuid.get())) {
-                failure(source, "estate.not_owner");
-                return -1;
-            }
-
-            // idempotency check
-            if (estate.isAutoWhitelist() == enabled) {
-                sendSuccess(source, "estate.whitelist.auto.no_change", "estate.whitelist.auto.no_change.body",
-                        estate.getName(), Boolean.toString(enabled));
-                return 1;
-            }
-
-            estate.setAutoWhitelist(enabled);
-            save(source.getLevel());
-
-            sendSuccess(source, "estate.whitelist.auto.success", "estate.whitelist.auto.success.body",
-                    estate.getName(), Boolean.toString(enabled));
-
-        } catch (Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred changing estate autoWhitelist:", e);
-            unexpectedError(source);
-        }
-        return 1;
+    /** Everyone who logs in becomes a friend of the estate. */
+    private static int autoWhitelist(CommandSourceStack source, UUID ownerId, String estateName, boolean enabled) {
+        return withEstate(source, ownerId, estateName, "estate.unable_to_locate", estate -> {
+            boolean isEnabled = estate.access().flag(EstateFlag.AUTO_WHITELIST).orElse(false);
+            String key = isEnabled == enabled ? "estate.whitelist.auto.no_change" : "estate.whitelist.auto.success";
+            return finish(source, Claims.service().editAccess(Actor.player(ownerId), estate.id(),
+                            access -> access.withFlag(EstateFlag.AUTO_WHITELIST, enabled)),
+                    "estate.unable_to_locate", changed -> sendSuccess(source, key, key + ".body",
+                            changed.name(), Boolean.toString(enabled)));
+        });
     }
 }

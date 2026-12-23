@@ -22,12 +22,15 @@ package mod.gottsch.neo.claimmyland.core.network;
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.client.hud.ParcelEntryTitleRenderer;
 import mod.gottsch.neo.claimmyland.core.cache.ClientParcelCache;
+import mod.gottsch.neo.claimmyland.core.claim.Bounds;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
+import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.integration.journeymap.ParcelPolygonOverlayFactory;
 import mod.gottsch.neo.claimmyland.core.parcel.ClientParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.NationalizedParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.claimmyland.core.registry.ClientParcelRegistry;
+import net.minecraft.Util;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -35,8 +38,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-import javax.annotation.Nullable;
+import java.util.Objects;
 import java.util.UUID;
+import javax.annotation.Nullable;
 
 /**
  * Server → Client packet. Tells the client the parcel the player is currently
@@ -87,43 +91,24 @@ public class CacheSyncPacket implements CustomPacketPayload {
     // Constructors
     // -------------------------------------------------------------------------
 
-    /**
-     * Server-side constructor — build from a live Parcel (or null for wilderness).
-     */
-    public CacheSyncPacket(@Nullable Parcel parcel, @Nullable String resolvedOwnerName) {
-        if (parcel == null) {
-            this.parcelId     = null;
-            this.estateId     = null;
-            this.parcelName   = WILDERNESS;
-            this.estateName   = WILDERNESS;
-            this.nationName   = WILDERNESS;
-            this.ownerName    = WILDERNESS;
-            this.ownerId      = null;
-            this.parcelType   = ParcelType.NONE;
-            this.relinquished = false;
-            this.minX = this.minY = this.minZ = 0;
-            this.maxX = this.maxY = this.maxZ = 0;
-            this.dimension    = WILDERNESS;
-            this.borderStoneY = 0;
-        } else {
-            this.parcelId     = parcel.getId();
-            this.estateId     = parcel.getEstate().getId();
-            this.parcelName   = parcel.getName() != null ? parcel.getName() : WILDERNESS;
-            this.estateName   = parcel.getEstate().getName() != null ? parcel.getEstate().getName() : WILDERNESS;
-            this.nationName   = (parcel instanceof NationalizedParcel n) ? n.getNationEstate().getName() : WILDERNESS;
-            this.ownerName    = resolvedOwnerName != null ? resolvedOwnerName : WILDERNESS;
-            this.ownerId      = parcel.getEstate().getOwnerId();
-            this.parcelType   = parcel.getType() != null ? parcel.getType() : ParcelType.NONE;
-            this.relinquished = parcel.getEstate().isRelinquished();
-            this.minX = parcel.getMinCoords().getX();
-            this.minY = parcel.getMinCoords().getY();
-            this.minZ = parcel.getMinCoords().getZ();
-            this.maxX = parcel.getMaxCoords().getX();
-            this.maxY = parcel.getMaxCoords().getY();
-            this.maxZ = parcel.getMaxCoords().getZ();
-            this.dimension    = parcel.getDimension();
-            this.borderStoneY = parcel.getCoords().getY();
-        }
+    /** The player stands on land that nobody has claimed. */
+    public static CacheSyncPacket wilderness() {
+        return new CacheSyncPacket(null, null, WILDERNESS, WILDERNESS, WILDERNESS, WILDERNESS, null,
+                ParcelType.NONE, false, 0, 0, 0, 0, 0, 0, WILDERNESS, 0);
+    }
+
+    /** The player stands in this parcel. */
+    public static CacheSyncPacket of(Holding holding, @Nullable String nationName, String ownerName) {
+        Estate estate = holding.estate();
+        Parcel parcel = holding.parcel();
+        Bounds bounds = parcel.footprint().bounds();
+        return new CacheSyncPacket(
+                parcel.id(), estate.id(), Objects.requireNonNullElse(parcel.name(), WILDERNESS), estate.name(),
+                Objects.requireNonNullElse(nationName, WILDERNESS), ownerName,
+                Objects.requireNonNullElse(estate.ownerId(), Util.NIL_UUID),
+                ParcelType.of(estate.type()), estate.relinquished(),
+                bounds.minX(), parcel.minY(), bounds.minZ(), bounds.maxX(), parcel.maxY(), bounds.maxZ(),
+                parcel.dimension(), parcel.minY());
     }
 
     /**
@@ -181,7 +166,7 @@ public class CacheSyncPacket implements CustomPacketPayload {
         boolean hasParcel = buf.readBoolean();
 
         if (!hasParcel) {
-            return new CacheSyncPacket(null, null);
+            return wilderness();
         }
 
         UUID parcelId     = buf.readUUID();

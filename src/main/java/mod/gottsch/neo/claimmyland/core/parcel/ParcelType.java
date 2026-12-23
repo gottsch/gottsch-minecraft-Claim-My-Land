@@ -19,6 +19,7 @@
  */
 package mod.gottsch.neo.claimmyland.core.parcel;
 
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import net.minecraft.util.StringRepresentable;
 import org.jetbrains.annotations.NotNull;
 
@@ -39,6 +40,17 @@ public enum ParcelType implements StringRepresentable {
 
     public static List<String> getNames() {
         return EnumSet.allOf(ParcelType.class).stream().map(Enum::name).collect(Collectors.toList());
+    }
+
+    /** What the client calls a type of the new core. Goes away with the client's own store in M3. */
+    public static ParcelType of(EstateType type) {
+        return switch (type) {
+            case PERSONAL -> PLAYER;
+            case NATION -> NATION;
+            case ZONE -> ZONE;
+            case CITIZEN -> CITIZEN;
+            case PARK -> NONE;
+        };
     }
 
     public static ParcelType fromString(String value) {

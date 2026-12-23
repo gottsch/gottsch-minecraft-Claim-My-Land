@@ -1,9 +1,10 @@
 package mod.gottsch.neo.claimmyland.core.util;
 
 import it.unimi.dsi.fastutil.ints.IntList;
+import mod.gottsch.neo.claimmyland.core.claim.Bounds;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
+import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.config.Config;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
@@ -21,20 +22,18 @@ import java.util.List;
  */
 public class CelebrationHelper {
 
-    public static void spawnFireworks(ServerLevel level, Parcel parcel) {
+    public static void spawnFireworks(ServerLevel level, EstateType type, Parcel parcel) {
         if (!Config.SERVER.celebration.fireworksEnabled.get()) return;
 
-        int count = switch (parcel.getType()) {
+        int count = switch (type) {
             case NATION -> 3;
             case ZONE   -> 2;
             default     -> 1;  // CITIZEN, PLAYER
         };
 
-        double cx = parcel.getMinCoords().getX()
-                + (parcel.getMaxCoords().getX() - parcel.getMinCoords().getX()) / 2.0;
-        double cz = parcel.getMinCoords().getZ()
-                + (parcel.getMaxCoords().getZ() - parcel.getMinCoords().getZ()) / 2.0;
-
+        Bounds bounds = parcel.footprint().bounds();
+        double cx = bounds.minX() + (bounds.width() - 1) / 2.0;
+        double cz = bounds.minZ() + (bounds.length() - 1) / 2.0;
         BlockPos centerPos = new BlockPos((int) cx, 0, (int) cz);
         int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, centerPos.getX(), centerPos.getZ());
         double cy = surfaceY + 1;
@@ -42,7 +41,7 @@ public class CelebrationHelper {
         for (int i = 0; i < count; i++) {
             double jx = (level.random.nextDouble() - 0.5) * 2;
             double jz = (level.random.nextDouble() - 0.5) * 2;
-            ItemStack stack = buildFireworkStack(parcel.getType());
+            ItemStack stack = buildFireworkStack(type);
             FireworkRocketEntity rocket = new FireworkRocketEntity(
                     level, cx + jx, cy, cz + jz,
                     stack);
@@ -50,7 +49,7 @@ public class CelebrationHelper {
         }
     }
 
-    public static ItemStack buildFireworkStack(ParcelType type) {
+    public static ItemStack buildFireworkStack(EstateType type) {
         int color = switch (type) {
             case NATION  -> 0x00AAFF;
             case CITIZEN -> 0xAA55FF;

@@ -13,7 +13,7 @@
     {
       "type": "patchouli:text",
       "title": "Deed Types",
-      "text": "Except for Zone, there is a respective Deed for each Parcel.$(br2)$(thing)Zone Parcels are designated spaces within Nations, meant to be set by the Nation owner, and not claimed with a Deed.$(br)Zones can be created by a Nation owner using $(l:commands)Commands$(/l) or the $(l:tools)Zone Placement Tool$(/l).",
+      "text": "Except for Zone, there is a respective Deed for each Parcel.$(br2)$(thing)Zone Parcels are designated spaces within Nations, meant to be set by the Nation owner, and not claimed with a Deed.$(br)Zones can be created by a Nation owner using $(l:commands)Commands$(/l) or the $(l:tools)Marker$(/l).",
       "anchor": "deed_types"
     },
     {

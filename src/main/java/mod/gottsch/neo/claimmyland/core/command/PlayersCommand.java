@@ -20,10 +20,12 @@
 package mod.gottsch.neo.claimmyland.core.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistType;
-import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+
+import java.util.Arrays;
 
 /**
  *
@@ -32,92 +34,44 @@ import net.minecraft.commands.Commands;
  */
 public class PlayersCommand {
 	private static final String CML = "cml";
-	private static final String PARCEL = "parcel";
-	private static final String ESTATE = "estate";
-	private static final String WHITELIST = "whitelist";
 
-	public static void register(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext buildContext) {
-		dispatcher
-				.register(Commands.literal(CML)
-						.requires(source -> {
-							return source.hasPermission(0);
-						})
-						///// DEED TOP-LEVEL OPTION /////
-						.then(new GenerateDeedSubCommand().build())
+	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+		dispatcher.register(Commands.literal(CML)
+				.then(new DeedsSubCommand().build(Whose.OWN))
+				.then(parcels(Whose.OWN))
+				.then(estates(Whose.OWN))
+				.then(new GiveSubCommand().build(Whose.OWN))
+				.then(new ClaimedBySubCommand().build(Whose.OWN)));
+	}
 
-						///// PARCEL TOP-LEVEL OPTION /////
-						.then(Commands.literal(PARCEL)
-								///// LIST OPTION /////
-								.then(new ListParcelsSubCommand().build())
+	static LiteralArgumentBuilder<CommandSourceStack> parcels(Whose whose) {
+		return Commands.literal("parcel")
+				.then(new ListParcelsSubCommand().build(whose))
+				.then(new RelinquishParcelSubCommand().build(whose))
+				.then(new DemolishParcelSubCommand().build(whose))
+				.then(new RenameParcelSubCommand().build(whose))
+				.then(new TransferParcelSubCommand().build(whose));
+	}
 
-								///// RELINQUISH OPTION /////
-								.then(new RelinquishParcelSubCommand().build())
-
-								///// DEMOLISH /////
-								.then(new DemolishParcelSubCommand().build())
-
-								///// RENAME PARCEL /////
-								.then(new RenameParcelSubCommand().build())
-
-								///// TRANSFER /////
-								.then(new TransferParcelSubCommand().build())
-						) // end of parcel
-
-						///// ESTATE TOP-LEVEL OPTION /////
-						.then(Commands.literal(ESTATE)
-								///// ACCESS TYPE /////
-								.then(new AccessTypeSubCommand().build())
-								///// LIST OPTION /////
-								.then(new ListEstateSubCommand().build())
-								///// DETAILS OPTION /////
-								.then(new EstateDetailsSubCommand().build())
-								///// RELINQUISH OPTION /////
-								.then(new RelinquishEstateSubCommand().build())
-								///// DEMOLISH /////
-								.then(new DemolishEstateSubCommand().build())
-								///// JOIN (ANNEX) OPTION /////
-								.then(new JoinSubCommand().build())
-								///// SPLIT (CEDE) OPTION /////
-								.then(new SplitSubCommand().build())
-								///// RENAME OPTION /////
-								.then(new RenameEstateSubCommand().build())
-								///// REMOVE ZONE ESTATE /////
-								// removes Estate from the world without returning Deeds
-								.then(new RemoveEstateSubCommand().build())
-								///// TRANSFER /////
-								.then(new TransferEstateSubCommand().build())
-								///// PREVENT FIRE SPREAD /////
-								.then(new PreventFireSpreadSubCommand().build())
-								///// WHITELIST OPTION /////
-								.then(Commands.literal(WHITELIST)
-										///// BLOCK WHITELIST OPTION /////
-										.then(new BlockWhitelistSubCommand().build(buildContext, WhitelistType.BLOCK))
-										///// BLOCK TAG WHITELIST OPTION /////
-										.then(new TagWhitelistSubCommand().build(buildContext, WhitelistType.BLOCK_TAG))
-										///// ITEM WHITELIST REMOVE /////
-										.then(new ItemWhitelistSubCommand().build(buildContext, WhitelistType.ITEM))
-										///// ITEM TAG WHITELIST OPTION /////
-										.then(new TagWhitelistSubCommand().build(buildContext, WhitelistType.ITEM_TAG))
-										/// // ENTITY SPAWN /////
-										.then(new EntitySpawnWhitelistSubCommand().build(buildContext, WhitelistType.ENTITY))
-										/// // ENTITY SPAWN TAG /////
-										.then(new TagWhitelistSubCommand().build(buildContext, WhitelistType.ENTITY_TAG))
-										///// FRIENDS WHITELIST /////
-										.then(new FriendsWhitelistSubCommand().build())
-										///// AUTO-WHITELIST /////
-										.then(new AutoWhitelistSubCommand().build())
-
-								) // end of whitelist
-								/// // BLACK LIST /////
-								.then(new NationBlacklistSubCommand().build())
-
-						) // end of estate
-
-						///// GIVE TOP-LEVEL OPTION /////
-						.then(new GiveSubCommand().build())
-						///// CLAIMED_BY TOP-LEVEL OPTION /////
-						.then(new ClaimedBySubCommand().build())
-
-				); // end of register
+	static LiteralArgumentBuilder<CommandSourceStack> estates(Whose whose) {
+		LiteralArgumentBuilder<CommandSourceStack> whitelist = Commands.literal("whitelist")
+				.then(new FriendsWhitelistSubCommand().build(whose))
+				.then(new AutoWhitelistSubCommand().build(whose));
+		Arrays.stream(WhitelistType.values()).filter(type -> type != WhitelistType.FRIENDS)
+				.forEach(type -> whitelist.then(new WhitelistSubCommand(type).build(whose)));
+		return Commands.literal("estate")
+				.then(new AccessTypeSubCommand().build(whose))
+				.then(new ListEstateSubCommand().build(whose))
+				.then(new EstateDetailsSubCommand().build(whose))
+				.then(new RelinquishEstateSubCommand().build(whose))
+				.then(new DemolishEstateSubCommand().build(whose))
+				.then(new JoinSubCommand().build(whose))
+				.then(new SplitSubCommand().build(whose))
+				.then(new RenameEstateSubCommand().build(whose))
+				.then(new RemoveEstateSubCommand().build(whose))
+				.then(new TransferEstateSubCommand().build(whose))
+				.then(new PreventFireSpreadSubCommand().build(whose))
+				.then(whitelist)
+				.then(new NationBlacklistSubCommand().build(whose));
 	}
 }

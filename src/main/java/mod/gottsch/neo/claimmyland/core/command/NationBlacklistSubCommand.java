@@ -19,19 +19,18 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.command.helper.WhitelistFormatter;
-import mod.gottsch.neo.claimmyland.core.estate.Estate;
-import mod.gottsch.neo.claimmyland.core.estate.NationEstate;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.network.chat.Component;
 
-import java.util.*;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
@@ -39,298 +38,70 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/20/2026
  */
 public class NationBlacklistSubCommand implements SubCommand {
+
     private static final String BLACKLIST = "blacklist";
-    private static final String PLAYER_NAME = "player_name";
-
-    static final SuggestionProvider<CommandSourceStack> CURRENT_BLACKLIST_NAMES = (source, builder) -> {
-        String estateName = StringArgumentType.getString(source, ESTATE_NAME);
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source.getSource());
-        List<String> list = new ArrayList<>();
-
-        if (ownerUuid.isPresent()) {
-            Optional<Set<UUID>> friendsUuids = getNationBlacklist(source.getSource(), ownerUuid.get(), estateName);
-            friendsUuids.ifPresent(uuids -> uuids.forEach(uuid -> {
-                Optional<String> name = CommandHelper.getPlayerName(source.getSource(), uuid);
-                name.ifPresent(list::add);
-            }));
-        }
-        return SharedSuggestionProvider.suggest(list, builder);
-    };
-
-    static Optional<Set<UUID>> getNationBlacklist(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        if (estate.isPresent() && estate.get() instanceof NationEstate nationEstate) {
-            return Optional.of(new HashSet<>(nationEstate.getPlayerBlacklist()));
-        } else {
-            return Optional.empty();
-        }
-    }
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return
-                Commands.literal(BLACKLIST)
-                        ///// BLACKLIST ADD /////
-                        .then(Commands.literal(ADD)
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OWNER_NATION_ESTATE_NAMES)
-                                        .then(Commands.argument(PLAYER_NAME, StringArgumentType.string())
-                                                .suggests(PLAYER_NAMES)
-                                                .executes(source -> {
-                                                    return addToEstate(source.getSource(),
-                                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                                            StringArgumentType.getString(source, PLAYER_NAME));
-                                                })
-                                        )
-                                )
-                        )
-                        ///// BLACKLIST REMOVE /////
-                        .then(Commands.literal(REMOVE)
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OWNER_NATION_ESTATE_NAMES)
-                                        .then(Commands.argument(PLAYER_NAME, StringArgumentType.string())
-                                                .suggests(CURRENT_BLACKLIST_NAMES)
-                                                .executes(source -> {
-                                                    return removeFromEstate(source.getSource(),
-                                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                                            StringArgumentType.getString(source, PLAYER_NAME));
-                                                })
-                                        )
-                                )
-                        )
-                        ///// BLACKLIST LIST /////
-                        .then(Commands.literal(LIST)
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OWNER_NATION_ESTATE_NAMES)
-                                        .executes(source -> {
-                                            return listFromEstate(source.getSource(),
-                                                    StringArgumentType.getString(source, ESTATE_NAME));
-                                        })
-                                )
-                        );
-    }
-
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
         return Commands.literal(BLACKLIST)
-                ///// BLACKLIST WHITELIST ADD /////
-                .then(Commands.literal(ADD)
-                        .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_NAMES)
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OPS_OWNER_ESTATE_NAMES)
-                                        .then(Commands.argument(FRIEND_NAME, StringArgumentType.string())
-                                                .suggests(PLAYER_NAMES)
-                                                .executes(source -> {
-                                                    return addToEstate(source.getSource(),
-                                                            StringArgumentType.getString(source, OWNER_NAME),
-                                                            StringArgumentType.getString(source, ESTATE_NAME),
-                                                            StringArgumentType.getString(source, FRIEND_NAME));
-                                                })
-                                        )
-                                )
-                        )
-                )
-                ///// BLACKLIST WHITELIST REMOVE /////
-                .then(Commands.literal(REMOVE)
-                        .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_NAMES)
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OPS_OWNER_ESTATE_NAMES)
-                                        .then(Commands.argument(FRIEND_NAME, StringArgumentType.string())
-                                                .suggests(CURRENT_BLACKLIST_NAMES)
-                                                .executes(source -> {
-                                                    return removeFromEstate(source.getSource(),
-                                                            StringArgumentType.getString(source, OWNER_NAME),
-                                                            StringArgumentType.getString(source, ESTATE_NAME), StringArgumentType.getString(source, FRIEND_NAME));
-                                                })
-                                        )
-                                )
-                        )
-                )
-                ///// BLACKLIST WHITELIST LIST /////
-                .then(Commands.literal(LIST)
-                        .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                                .suggests(OPS_OWNER_NAMES)
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OPS_OWNER_ESTATE_NAMES)
-                                        .executes(source -> {
-                                            return listFromEstate(source.getSource(),
-                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                    StringArgumentType.getString(source, PARCEL_NAME));
-                                        })
-                                )
-                        )
-
-                );
+                .then(Commands.literal(ADD).then(whose.then(SubCommand.text(ESTATE_NAME, whose.nations())
+                        .then(SubCommand.text(PLAYER_NAME, PLAYER_NAMES)
+                                .executes(whose.run((context, ownerId) -> add(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME),
+                                        SubCommand.get(context, PLAYER_NAME))))))))
+                .then(Commands.literal(REMOVE).then(whose.then(SubCommand.text(ESTATE_NAME, whose.nations())
+                        .then(SubCommand.text(PLAYER_NAME, whose.listed(estate -> estate.access().blacklist().stream()
+                                        .flatMap(id -> Claims.knownName(id).stream())))
+                                .executes(whose.run((context, ownerId) -> remove(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME),
+                                        SubCommand.get(context, PLAYER_NAME))))))))
+                .then(Commands.literal(LIST).then(whose.then(SubCommand.text(ESTATE_NAME, whose.nations())
+                        .executes(whose.run((context, ownerId) -> list(context.getSource(), ownerId,
+                                SubCommand.get(context, ESTATE_NAME)))))));
     }
 
-    /*
-     * estate player version
-     */
-    public static int addToEstate(CommandSourceStack source, String estateName, String playerName) {
-        // refactored way
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source);
-        if (ownerUuid.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source);
-            return -1;
-        }
-
-        Optional<UUID> friendUuid = CommandHelper.getPlayerUuid(source, playerName);
-        if (friendUuid.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, playerName);
-            return -1;
-        }
-
-        return addToEstate(source, ownerUuid.get(), estateName, friendUuid.get());
-    }
-
-    /*
-     * ops version
-     */
-    public static int addToEstate(CommandSourceStack source, String ownerName, String estateName, String playerName) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source);
-            return -1;
-        }
-
-        Optional<UUID> friendUuid = CommandHelper.getPlayerUuid(source, playerName);
-        if (friendUuid.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, playerName);
-            return -1;
-        }
-
-        return addToEstate(source, ownerUuid.get(), estateName, friendUuid.get());
-    }
-
-    /**
-     * estate common version
-     */
-    private static int addToEstate(CommandSourceStack source, UUID ownerUuid, String estateName, UUID playerUuid) {
-        if (ownerUuid.equals(playerUuid)) {
-            failure(source, "estate.blacklist.add.same_name.failure");
-            return -1;
-        }
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        estate.ifPresentOrElse(estate1 -> {
-                    if (!(estate1 instanceof NationEstate nationEstate)) {
-                        failure(source, "estate.blacklist.unable_to_locate");
-                        return;
-                    }
-                    nationEstate.getPlayerBlacklist().add(playerUuid);
-                    CommandHelper.save(source.getLevel());
-                    sendSuccess(source, "estate.blacklist.add.success");
-                },
-                () -> failure(source, "estate.blacklist.add.failure")
-        );
-        return 1;
-    }
-
-    /**
-     * estate player version
-     */
-    public static int removeFromEstate(CommandSourceStack source, String estateName, String BLACKLISTName) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source);
-        Optional<UUID> friendUuid = CommandHelper.getPlayerUuid(source, BLACKLISTName);
-
-        if (ownerUuid.isPresent()) {
-            if (friendUuid.isPresent()) {
-                return removeFromEstate(source,ownerUuid.get(), estateName, friendUuid.get());
-            } else {
-                sendUnableToLocatePlayerMessage(source, BLACKLISTName);
+    private static int add(CommandSourceStack source, UUID ownerId, String nationName, String playerName) {
+        return withPlayer(source, playerName, playerId -> {
+            if (playerId.equals(ownerId)) {
+                failure(source, "estate.blacklist.add.same_name.failure");
+                return FAILED;
             }
-        } else {
-            sendUnableToLocatePlayerMessage(source);
-        }
-        return -1;
+            return change(source, ownerId, nationName, "estate.blacklist.add.failure",
+                    players -> players.add(playerId), "estate.blacklist.add.success");
+        });
     }
 
-    /**
-     * estate ops version
-     */
-    public static int removeFromEstate(CommandSourceStack source, String ownerName, String estateName, String playerName) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        Optional<UUID> BLACKLISTUuid = CommandHelper.getPlayerUuid(source, playerName);
-        if (ownerUuid.isPresent()) {
-            if (BLACKLISTUuid.isPresent()) {
-                return removeFromEstate(source, ownerUuid.get(), estateName, BLACKLISTUuid.get());
-            } else {
-                sendUnableToLocatePlayerMessage(source, playerName);
+    private static int remove(CommandSourceStack source, UUID ownerId, String nationName, String playerName) {
+        return withPlayer(source, playerName, playerId ->
+                withEstate(source, ownerId, nationName, "estate.blacklist.remove.failure", nation -> {
+                    if (!nation.access().blacklist().contains(playerId)) {
+                        sendFailure(source, "estate.blacklist.remove.failure", "estate.whitelist.not_listed",
+                                playerName);
+                        return FAILED;
+                    }
+                    return change(source, ownerId, nationName, "estate.blacklist.remove.failure",
+                            players -> players.remove(playerId), "estate.blacklist.remove.success");
+                }));
+    }
+
+    private static int list(CommandSourceStack source, UUID ownerId, String nationName) {
+        return withEstate(source, ownerId, nationName, "estate.unable_to_locate", nation -> {
+            if (nation.type() != EstateType.NATION) {
+                failure(source, "estate.blacklist.unable_to_locate");
+                return FAILED;
             }
-        } else {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-        }
-        return -1;
+            sendLines(source, WhitelistFormatter.formatBlacklist(source.getLevel(), nation));
+            return DONE;
+        });
     }
 
-    /**
-     * estate common version
-     */
-    public static int removeFromEstate(CommandSourceStack source, UUID ownerUuid, String estateName, UUID playerUuid) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        estate.ifPresentOrElse(action -> {
-                    if (!(action instanceof NationEstate nationEstate)) {
-                        failure(source, "estate.blacklist.unable_to_locate");
-                        return;
-                    }
-
-                    if (nationEstate.getPlayerBlacklist().remove(playerUuid)) {
-                        save(source.getLevel());
-                        sendSuccess(source, "estate.blacklist.remove.success");
-                    } else {
-                        failure(source, "estate.blacklist.remove.failure");
-                    }
-                },
-                () -> failure(source, "estate.blacklist.remove.failure")
-        );
-        return 1;
-    }
-
-    /**
-     * estate player version
-     */
-    public static int listFromEstate(CommandSourceStack source, String estateName) {
-        Optional<UUID> playerUuid = CommandHelper.getPlayerUuid(source);
-        if (playerUuid.isPresent()) {
-            return listFromEstate(source, playerUuid.get(), estateName);
-        } else {
-            sendUnableToLocatePlayerMessage(source);
-        }
-        return -1;
-    }
-
-    /*
-     * estate ops version
-     */
-    public static int listFromEstate(CommandSourceStack source, String ownerName, String estateName) {
-        Optional<UUID> ownerUuid = CommandHelper.getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return listFromEstate(source, ownerUuid.get(), estateName);
-        } else {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-        }
-        return -1;
-    }
-
-    /**
-     * estate common version
-     */
-    public static int listFromEstate(CommandSourceStack source, UUID ownerUuid, String estateName) {
-        Optional<Estate> estate = CommandHelper.getEstateByOwner(source, ownerUuid, estateName);
-        estate.ifPresentOrElse(action -> {
-                    if (!(action instanceof NationEstate nationEstate)) {
-                        failure(source, "estate.blacklist.unable_to_locate");
-                        return;
-                    }
-
-                    List<Component> messages = WhitelistFormatter
-                            .formatStandAlonePlayerWhitelist(source.getLevel(), nationEstate.getPlayerBlacklist(), "PLAYER BLACKLIST - " + estateName, action.getId(), estateName);
-
-                    sendLines(source, messages);
-                },
-                () -> failure(source, "estate.blacklist.list.failure")
-        );
-        return 1;
+    private static int change(CommandSourceStack source, UUID ownerId, String nationName, String failureKey,
+                              Consumer<Set<UUID>> edit, String successKey) {
+        return withEstate(source, ownerId, nationName, failureKey, nation -> finish(source,
+                Claims.service().editAccess(Actor.player(ownerId), nation.id(), access -> {
+                    Set<UUID> players = new HashSet<>(access.blacklist());
+                    edit.accept(players);
+                    return access.withBlacklist(players);
+                }), failureKey, successKey));
     }
 }

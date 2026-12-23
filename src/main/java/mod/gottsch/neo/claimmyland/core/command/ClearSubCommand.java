@@ -19,65 +19,32 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 
-import java.util.Optional;
 import java.util.UUID;
 
-import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.save;
-import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.sendSuccess;
+import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 
 /**
  * @author by Mark Gottschling on 3/4/2026
  */
 public class ClearSubCommand implements SubCommand {
-    public static final String CLEAR = "clear";
 
+    /** Only for ops: everything in the world, or everything of one player. */
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return null;
-    }
-
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
         return Commands.literal(CLEAR)
-                .executes(source -> {
-                    return clearAllParcels(source.getSource());
-                })
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .suggests(OPS_OWNER_NAMES)
-                        .executes(source -> {
-                            return clearOwnerParcels(source.getSource(), StringArgumentType.getString(source, OWNER_NAME));
-                        })
-                );
-
+                .executes(context -> clear(context.getSource(), null))
+                .then(SubCommand.text(OWNER_NAME, OWNERS)
+                        .executes(whose.run((context, ownerId) -> clear(context.getSource(), ownerId))));
     }
 
-    public static int clearOwnerParcels (CommandSourceStack source, String ownerName){
-        Optional<UUID> player = CommandHelper.getPlayerUuid(source, ownerName);
-
-        if (player.isEmpty()) {
-            CommandHelper.sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-
-        // remove all properties from player
-        ParcelRegistry.removeParcel(source.getLevel(), player.get());
+    private static int clear(CommandSourceStack source, UUID ownerId) {
+        Claims.service().clear(ownerId);
         sendSuccess(source, "parcel.clear.success");
-        save(source.getLevel());
-        return 1;
-    }
-
-    public static int clearAllParcels (CommandSourceStack source){
-        // TODO add an undo/restore command
-        ParcelRegistry.clear();
-        sendSuccess(source, "parcel.clear.success");
-        save(source.getLevel());
-        return 1;
+        return DONE;
     }
 }

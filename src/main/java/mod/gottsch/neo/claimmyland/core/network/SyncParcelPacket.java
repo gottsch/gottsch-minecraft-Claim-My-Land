@@ -22,15 +22,16 @@ package mod.gottsch.neo.claimmyland.core.network;
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.client.packet.handler.ClientSyncParcelHandler;
 import mod.gottsch.neo.claimmyland.client.renderer.ParcelBorderRenderer;
+import mod.gottsch.neo.claimmyland.core.claim.Bounds;
+import mod.gottsch.neo.claimmyland.core.claim.Estate;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
+import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.integration.journeymap.ParcelPolygonOverlayFactory;
 import mod.gottsch.neo.claimmyland.core.parcel.ClientParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.NationalizedParcel;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.claimmyland.core.registry.ClientParcelRegistry;
 import mod.gottsch.neo.claimmyland.core.util.DimensionHelper;
-import mod.gottsch.neo.gottschcore.spatial.Box;
-import net.minecraft.client.Minecraft;
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -44,6 +45,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -84,38 +86,6 @@ public class SyncParcelPacket implements CustomPacketPayload {
     // -------------------------------------------------------------------------
     // Constructors
     // -------------------------------------------------------------------------
-
-    public SyncParcelPacket(Parcel parcel, String resolvedOwnerName) {
-        this(parcel, resolvedOwnerName, 0);
-    }
-
-    public SyncParcelPacket(Parcel parcel, String resolvedOwnerName, int borderStoneY) {
-        this(parcel, resolvedOwnerName, borderStoneY, 0);
-    }
-
-    public SyncParcelPacket(Parcel parcel, String resolvedOwnerName, int borderStoneY, int conflictState) {
-        this.parcelId        = parcel.getId();
-        this.estateId        = parcel.getEstate().getId();
-        this.parcelName      = parcel.getName() != null ? parcel.getName() : "";
-        this.estateName      = parcel.getEstate().getName() != null ? parcel.getEstate().getName() : "";
-        this.nationName      = (parcel instanceof NationalizedParcel np) ? np.getNationEstate().getName() : null;
-        this.ownerName       = resolvedOwnerName != null ? resolvedOwnerName : "";
-        this.ownerId         = parcel.getEstate().getOwnerId();
-        this.parcelType      = parcel.getType() != null ? parcel.getType() : ParcelType.NONE;
-        this.relinquished    = parcel.getEstate().isRelinquished();
-        this.minX = parcel.getMinCoords().getX();
-        this.minY = parcel.getMinCoords().getY();
-        this.minZ = parcel.getMinCoords().getZ();
-        this.maxX = parcel.getMaxCoords().getX();
-        this.maxY = parcel.getMaxCoords().getY();
-        this.maxZ = parcel.getMaxCoords().getZ();
-        this.dimension       = parcel.getDimension();
-        this.borderStoneY    = borderStoneY;
-        this.isPreview       = false;
-        this.isBorderVisible = false;
-        this.conflictState   = conflictState;
-        this.placingPlayerId = null;
-    }
 
     SyncParcelPacket(
             UUID parcelId, UUID estateId,
@@ -299,69 +269,35 @@ public class SyncParcelPacket implements CustomPacketPayload {
         );
     }
 
-    public static SyncParcelPacket forPreview(UUID parcelId, UUID estateId, UUID ownerId, String ownerName,
-                                              ParcelType parcelType, Box box,
-                                              int stoneY, String dimension, int conflictState, UUID placingPlayerId) {
+    /** Land that nobody has claimed yet, for the player who is about to. */
+    public static SyncParcelPacket forPreview(UUID previewId, UUID ownerId, String ownerName, ParcelType type,
+                                              Parcel land, int stoneY, boolean isConflict) {
+        Bounds bounds = land.footprint().bounds();
         return new SyncParcelPacket(
-                parcelId, estateId,
-                "", "", "",
-                ownerName != null ? ownerName : "",
-                ownerId,
-                parcelType != null ? parcelType : ParcelType.PLAYER,
-                false,
-                box.getMinCoords().getX(), box.getMinCoords().getY(), box.getMinCoords().getZ(),
-                box.getMaxCoords().getX(), box.getMaxCoords().getY(), box.getMaxCoords().getZ(),
-                dimension,
-                true,
-                conflictState,
-                stoneY,
-                true,
-                placingPlayerId
-        );
+                previewId, previewId, "", "", "", ownerName, ownerId, type, false,
+                bounds.minX(), land.minY(), bounds.minZ(), bounds.maxX(), land.maxY(), bounds.maxZ(),
+                land.dimension(), true, isConflict ? 1 : 0, stoneY, true, null);
     }
 
-    public static SyncParcelPacket forBorderVisible(
-            Parcel parcel, String ownerName,
-            int borderStoneY, int conflictState, UUID placingPlayerId) {
+    /**
+     * A claimed parcel.
+     *
+     * @param nationName      of the nation it lies in, or null
+     * @param isBorderVisible whether this player sees its border
+     * @param stoneY          the height of the border stone that shows it, or 0
+     * @param placerId        who placed that stone, or null
+     */
+    public static SyncParcelPacket of(Holding holding, String nationName, String ownerName,
+                                      boolean isBorderVisible, int stoneY, UUID placerId) {
+        Estate estate = holding.estate();
+        Parcel parcel = holding.parcel();
+        Bounds bounds = parcel.footprint().bounds();
         return new SyncParcelPacket(
-                parcel.getId(), parcel.getEstate().getId(),
-                parcel.getName() != null ? parcel.getName() : "",
-                parcel.getEstate().getName() != null ? parcel.getEstate().getName() : "",
-                (parcel instanceof NationalizedParcel np) ? np.getNationEstate().getName() : null,
-                ownerName != null ? ownerName : "",
-                parcel.getEstate().getOwnerId(),
-                parcel.getType() != null ? parcel.getType() : ParcelType.NONE,
-                parcel.getEstate().isRelinquished(),
-                parcel.getMinCoords().getX(), parcel.getMinCoords().getY(), parcel.getMinCoords().getZ(),
-                parcel.getMaxCoords().getX(), parcel.getMaxCoords().getY(), parcel.getMaxCoords().getZ(),
-                parcel.getDimension(),
-                true,
-                conflictState,
-                borderStoneY,
-                false,
-                placingPlayerId
-        );
-    }
-
-    public static SyncParcelPacket forBorderHidden(Parcel parcel, String ownerName) {
-        return new SyncParcelPacket(
-                parcel.getId(), parcel.getEstate().getId(),
-                parcel.getName() != null ? parcel.getName() : "",
-                parcel.getEstate().getName() != null ? parcel.getEstate().getName() : "",
-                (parcel instanceof NationalizedParcel np) ? np.getNationEstate().getName() : null,
-                ownerName != null ? ownerName : "",
-                parcel.getEstate().getOwnerId(),
-                parcel.getType() != null ? parcel.getType() : ParcelType.NONE,
-                parcel.getEstate().isRelinquished(),
-                parcel.getMinCoords().getX(), parcel.getMinCoords().getY(), parcel.getMinCoords().getZ(),
-                parcel.getMaxCoords().getX(), parcel.getMaxCoords().getY(), parcel.getMaxCoords().getZ(),
-                parcel.getDimension(),
-                false,
-                0,
-                0,
-                false,
-                null
-        );
+                parcel.id(), estate.id(), Objects.requireNonNullElse(parcel.name(), ""), estate.name(), nationName,
+                ownerName, Objects.requireNonNullElse(estate.ownerId(), Util.NIL_UUID),
+                ParcelType.of(estate.type()), estate.relinquished(),
+                bounds.minX(), parcel.minY(), bounds.minZ(), bounds.maxX(), parcel.maxY(), bounds.maxZ(),
+                parcel.dimension(), isBorderVisible, 0, stoneY, false, placerId);
     }
 
     @Override

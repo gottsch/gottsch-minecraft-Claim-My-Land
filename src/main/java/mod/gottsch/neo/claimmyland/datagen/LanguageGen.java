@@ -54,8 +54,11 @@ public class LanguageGen extends LanguageProvider {
         add(ModBlocks.CITIZEN_FOUNDATION_STONE.get(), "Citizen Foundation Stone");
         add(ModBlocks.NATION_FOUNDATION_STONE.get(), "Nation Foundation Stone");
 
-        add(ModItems.CITIZEN_PLACEMENT_TOOL.get(), "Citizen Parcel Tool");
-        add(ModItems.ZONING_PLACEMENT_TOOL.get(), "Zoning Tool");
+        add(ModBlocks.ZONE_PLACEMENT_BLOCK.get(), "Zone Corner");
+        add(ModBlocks.CITIZEN_PLACEMENT_BLOCK.get(), "Citizen Corner");
+        add(ModItems.MARKER.get(), "Marker");
+        add(ModItems.MARKER.get().getDescriptionId() + ".zone", "Marker (Zone)");
+        add(ModItems.MARKER.get().getDescriptionId() + ".citizen", "Marker (Citizen)");
 
         add(ModBlocks.BORDER_STONE.get(), "Border Stone");
 
@@ -79,14 +82,9 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("estate.join.failure"), "Unable to join estates.");
         add(LangUtil.chat("estate.join.not_like.failure"), "Cannot join estates that are of the different types, nor relinquished estates.");
         add(LangUtil.chat("estate.join.same_estate.failure"), "Cannot join estate to itself.");
-        add(LangUtil.chat("estate.join.invalid.failure"), "Cannot join estates:");
-        add(LangUtil.chat("estate.join.invalid.reasons"), "Same estate~Not the same type.~One or more estates are relinquished.~Not the same owner.");
-        add(LangUtil.chat("estate.join.different.zone.failure"), "Cannot join estates that have different parent zone/nations.");
-        add(LangUtil.chat("estate.join.relinquished.failure"), "That estate has been relinquished and cannot be joined.");
 
         add(LangUtil.chat("estate.split.success"), "Estate has been split.");
         add(LangUtil.chat("estate.split.failure"), "Unable to split estate.");
-        add(LangUtil.chat("estate.split.single_parcel.failure"), "An estate with only one parcel cannot be split.");
 
         add(LangUtil.chat("estate.demolish.success"), "The estate has been demolished.");
         add(LangUtil.chat("estate.demolish.failure"), "Unable to demolish the estate.");
@@ -98,13 +96,10 @@ public class LanguageGen extends LanguageProvider {
         
         add(LangUtil.chat("estate.rename.success"), "The estate has been renamed.");
         add(LangUtil.chat("estate.rename.failure"), "Unable to rename the estate.");
-        add(LangUtil.chat("estate.rename.exists.failure"), "Unable to rename. Duplicate parcel name within the estate.");
         add(LangUtil.chat("estate.rename.nation_parcel_exists.failure"), "Unable to rename. Duplicate parcel name within the nation.");
 
         add(LangUtil.chat("estate.relinquish.success"), "The estate has been relinquished.");
         add(LangUtil.chat("estate.relinquish.failure"), "Unable to relinquish the estate.");
-        add(LangUtil.chat("estate.relinquish.disallowed.failure"), "This estate can not be relinquished:");
-        add(LangUtil.chat("estate.relinquish.disallowed.reasons"), "Not a citizen parcel(s).~Parcel(s) already relinquished.");
 
         add(LangUtil.chat("estate.transfer.success"), "The estate has been transferred.");
         add(LangUtil.chat("estate.transfer.failure"), "Unable to transfer the estate.");
@@ -114,7 +109,6 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("estate.whitelist.add.same_name.failure"), "Cannot add owner as a friend.");
         add(LangUtil.chat("estate.whitelist.remove.success"), "Friend was removed from the whitelist.");
         add(LangUtil.chat("estate.whitelist.remove.failure"), "Unable to remove friend from the whitelist.");
-        add(LangUtil.chat("estate.whitelist.list"), "Friends Whitelist for estate ");
 
         // blacklist command responses
         add(LangUtil.chat("estate.blacklist.add.success"), "Friend was added to the blacklist.");
@@ -150,7 +144,6 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("estate.item_tag.list"), "Item Tag Whitelist for estate ");
         add(LangUtil.chat("estate.item.list"), "Item Whitelist for estate ");
 
-        add(LangUtil.chat("estate.nation.unable_to_locate"), "A nation with that name does not exist.");
         add(LangUtil.chat("estate.nation.not_owner"), "You are not the owner of the nation.");
 
         add(LangUtil.chat("estate.prevent_fire_spread.success"), "The prevent fire spread setting was updated.");
@@ -161,7 +154,7 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("estate.whitelist.auto.no_change.body"), "Auto-whitelist for estate '%s' is already %s.");
 
         add(LangUtil.chat("estate.whitelist.clear.confirm"), "Clear Whitelist?");
-        add(LangUtil.chat("estate.whitelist.clear.confirm.body"), "This will remove all %d entries from estate '%s'.");
+        add(LangUtil.chat("estate.whitelist.clear.confirm.body"), "This will remove all %s entries from estate '%s'.");
         add(LangUtil.chat("estate.whitelist.clear.no_change"), "No change.");
         add(LangUtil.chat("estate.whitelist.clear.no_change.body"), "The whitelist for estate '%s' is already empty.");
         add(LangUtil.chat("estate.friends.clear.success"), "Friends whitelist cleared.");
@@ -181,9 +174,6 @@ public class LanguageGen extends LanguageProvider {
 
         // parcels
         add(LangUtil.chat("parcel.block_protected"),"Block is protected.");
-        add(LangUtil.chat("parcel.outside_world_boundaries"), "The parcel extends beyond the world boundaries.");
-        add(LangUtil.chat("parcel.max_reached"), "You have already reached your max. number of parcels.");
-        add(LangUtil.chat("parcel.unable_to_locate"), "Unable to find the parcel.");
         add(LangUtil.chat("parcel.place_block.block_claimed"), "You cannot place a block there. It is already claimed.");
 
         add(LangUtil.chat("parcel.list"), "%s's Parcels");
@@ -198,7 +188,6 @@ public class LanguageGen extends LanguageProvider {
 
         add(LangUtil.chat("parcel.add.success"), "The parcel has been added.");
         add(LangUtil.chat("parcel.add.failure"), "Unable to add the parcel.");
-        add(LangUtil.chat("parcel.add.failure_with_overlaps"), "Unable to add the parcel. It intersects with another parcel.");
         add(LangUtil.chat("parcel.add.failure_too_small"), "Unable to add the parcel. The dimension(s) are too small (< 2).");
         add(LangUtil.chat("parcel.add.structure_warning"), "Claim registered — warning: parcel overlaps a shared vanilla structure.");
         add(LangUtil.chat("parcel.add.structure_denied"), "Claim denied — parcel overlaps a protected vanilla structure.");
@@ -215,9 +204,7 @@ public class LanguageGen extends LanguageProvider {
 
         add(LangUtil.chat("parcel.rename.success"), "The parcel has been renamed.");
         add(LangUtil.chat("parcel.rename.failure"), "Unable to rename the parcel.");
-        add(LangUtil.chat("parcel.rename.exists.failure"), "Unable to rename. Duplicate name within estate.");
         add(LangUtil.chat("parcel.rename.sign.no_space"),   "No room to place sign — clear a block adjacent to the Border Stone.");
-        add(LangUtil.chat("parcel.rename.sign.empty"),      "Parcel name cannot be empty.");
         add(LangUtil.chat("parcel.rename.sign.not_owner"),  "You do not own this parcel.");
         add(LangUtil.chat("parcel.rename.sign.success"),    "Parcel renamed to '%s'.");
 
@@ -287,31 +274,21 @@ public class LanguageGen extends LanguageProvider {
         // deeds
         add(LangUtil.chat("deed.claim.success"), "Parcel claimed!");
         add(LangUtil.chat("deed.claim.success.detail"), "You claimed a parcel at [%s] of size [%s].");
-        add(LangUtil.chat("deed.claim.intersects"), "You cannot claimed this parcel as it intersects with another.");
         add(LangUtil.chat("deed.claim.insufficient_size"), "Unable to claim.");
         add(LangUtil.chat("deed.claim.insufficient_size.detail"), "The deed's size [%s] is insufficient to claim parcel of size [%s].");
         add(LangUtil.chat("deed.claim.structure_warning"), "Claim registered — warning: parcel overlaps a shared vanilla structure.");
         add(LangUtil.chat("deed.claim.structure_denied"), "Claim denied — parcel overlaps a protected vanilla structure.");
 
         add(LangUtil.chat("deed.claim.unable_to_claim"), "Unable to claim.");
-        add(LangUtil.chat("deed.claim.unable_to_claim.detail"), "You are unable to claim parcel at [%s] of size [%s].");
 
         add(LangUtil.chat("deed.generate.failure"), "Unable to generate deed.");
         add(LangUtil.chat("deed.not_owner"), "You are not the owner of this deed.");
         add(LangUtil.chat("deed.too_small"), "One of the Deed's dimensions is too small.");
         add(LangUtil.chat("deed.outside_world_boundaries"), "The parcel would extend beyond the world boundaries.");
         add(LangUtil.chat("deed.invalid_type"), "Invalid deed type. The accepted values are: PLAYER, CITIZEN, or NATION.");
-        add(LangUtil.chat("deed.invalid"), "Invalid deed.");
         add(LangUtil.chat("citizen_deed.invalid"), "Invalid deed.");
         add(LangUtil.chat("deed.nation"), "Nation: %s");
-        add(LangUtil.chat("deed.place.nation_closed"),  "This Nation is not accepting foreign claims.");
-        add(LangUtil.chat("deed.place.nation_blacklisted"),  "You are not permitted to claim land in this Nation.");
-        add(LangUtil.chat("deed.place.outside_valid_parent"),  "Citizen claims must be placed inside a Zone, not directly in a Nation.");
-        add(LangUtil.chat("deed.place.invalid_parent_type"),  "You cannot place this deed here — wrong parent parcel type.");
-        add(LangUtil.chat("deed.place.access_denied"),  "You are not permitted to claim land here.");
-        add(LangUtil.chat("deed.place.failure"),  "You cannot place a parcel here.");
 
-        add(LangUtil.chat("deed.claim.access_denied"), "You do not have permission to claim land here.");
         add(LangUtil.chat("deed.cannot_place_here"), "You cannot place a deed here.");
 
         // foundation stones
@@ -319,11 +296,8 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("foundation_stone.incorrect_deed"), "Only the deed used to place the foundation stone can be used here.");
 
         // citizen placement
-        add(LangUtil.chat("citizen_placement.not_valid_parent"), "That block is not within a valid parent parcel (nation | zone) or it is claimed.");
-        add(LangUtil.chat("citizen_placement.not_same_parent"), "That block is not within the same nation or zone parcel as the start block.");
 
         // zone placement
-        add(LangUtil.chat("zone_placement.not_nation"), "That block is not within a nation parcel or it is claimed.");
         add(LangUtil.chat("zone_placement.not_owner"), "You are not the owner of this nation.");
         add(LangUtil.chat("zone_placement.not_same_nation"), "That block is not within the same nation parcel as the start block.");
 
@@ -367,7 +341,82 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.chat("backup.load.not_found"), "Backup file not found.");
         add(LangUtil.chat("backup.load.failure"), "Failed to load backup. Check server logs for details.");
         add(LangUtil.chat("backup.load.success"), "Backup restored.");
-        add(LangUtil.chat("backup.load.success.body"), "Loaded %d parcels from '%s'.");
+        add(LangUtil.chat("backup.load.success.body"), "Loaded %s parcels from '%s'.");
+
+        // why a claim or a change was refused, see Refusal
+        add(LangUtil.chat("claim.refused.rules"), "The rules do not allow it.");
+        add(LangUtil.chat("claim.refused.no_such_estate"), "There is no such estate.");
+        add(LangUtil.chat("claim.refused.no_such_parcel"), "There is no such parcel.");
+        add(LangUtil.chat("claim.refused.not_owner"), "You are not the owner.");
+        add(LangUtil.chat("claim.refused.not_welcome"), "You are not permitted to claim land here.");
+        add(LangUtil.chat("claim.refused.excluded_dimension"), "Land cannot be claimed in this dimension.");
+        add(LangUtil.chat("claim.refused.structure"), "It overlaps a protected vanilla structure.");
+        add(LangUtil.chat("claim.refused.too_many_estates"), "You have already reached your max. number of estates.");
+        add(LangUtil.chat("claim.refused.too_much_land"), "You would own more land than this server allows.");
+        add(LangUtil.chat("claim.refused.name_empty"), "The name cannot be empty.");
+        add(LangUtil.chat("claim.refused.name_taken"), "That name is already in use.");
+        add(LangUtil.chat("claim.refused.same_estate"), "It is the same estate.");
+        add(LangUtil.chat("claim.refused.different_owners"), "The estates have different owners.");
+        add(LangUtil.chat("claim.refused.different_types"), "The estates are of different types.");
+        add(LangUtil.chat("claim.refused.different_nations"), "The estates are in different nations.");
+        add(LangUtil.chat("claim.refused.different_dimensions"), "The estates are in different dimensions.");
+        add(LangUtil.chat("claim.refused.relinquished"), "It has been relinquished.");
+        add(LangUtil.chat("claim.refused.only_parcel"), "It is the only parcel of its estate.");
+        add(LangUtil.chat("claim.refused.not_a_citizen"), "Only citizen estates and parcels can be relinquished.");
+        add(LangUtil.chat("claim.refused.not_a_nation"), "It is not a nation.");
+
+        // what is wrong with the land, see Reason. %s = the estates in the way
+        add(LangUtil.chat("claim.problem.not_in_nation"), "It must be inside a Nation.");
+        add(LangUtil.chat("claim.problem.nation_closed"), "This Nation is not accepting foreign claims.");
+        add(LangUtil.chat("claim.problem.outside_zone"), "Citizen claims must be placed inside a Zone, not directly in a Nation.");
+        add(LangUtil.chat("claim.problem.not_nation_owner"), "You are not the owner of this Nation.");
+        add(LangUtil.chat("claim.problem.ops_only"), "Only ops can do that.");
+        add(LangUtil.chat("claim.problem.cannot_reclaim"), "This deed cannot take over the parcel.");
+        add(LangUtil.chat("claim.problem.deed_too_small"), "The deed is too small for the parcel.");
+        add(LangUtil.chat("claim.problem.too_wide"), "It is wider than this server allows.");
+        add(LangUtil.chat("claim.problem.over_budget"), "It is larger than the deed allows.");
+        add(LangUtil.chat("claim.problem.outside_world"), "The parcel extends beyond the world boundaries.");
+        add(LangUtil.chat("claim.problem.too_many_parcels"), "The estate would have too many parcels.");
+        add(LangUtil.chat("claim.problem.too_much_area"), "The estate would be larger than this server allows.");
+        add(LangUtil.chat("claim.problem.other_dimension"), "An estate cannot grow into another dimension.");
+        add(LangUtil.chat("claim.problem.no_outposts"), "The land of a Nation must stay connected on this server.");
+        add(LangUtil.chat("claim.problem.not_covered"), "Part of it lies outside %s.");
+        add(LangUtil.chat("claim.problem.half_in_zone"), "It must lie wholly inside one Zone, or outside all of them.");
+        add(LangUtil.chat("claim.problem.zone_split"), "A Zone cannot be spread over parts of a Nation that do not touch.");
+        add(LangUtil.chat("claim.problem.overlaps"), "It overlaps %s.");
+        add(LangUtil.chat("claim.problem.too_close"), "It is too close to %s.");
+        add(LangUtil.chat("claim.problem.land_in_use"), "%s still needs this land. Remove it first.");
+
+        // access lists
+        add(LangUtil.chat("estate.whitelist.unknown_id"), "There is no %s.");
+        add(LangUtil.chat("estate.whitelist.not_listed"), "%s is not on the list.");
+        add(LangUtil.chat("estate.entity.add.success"), "An entity was added to the entity spawn whitelist.");
+        add(LangUtil.chat("estate.entity.add.failure"), "Unable to add entity to the entity spawn whitelist.");
+        add(LangUtil.chat("estate.entity.remove.success"), "An entity was removed from the entity spawn whitelist.");
+        add(LangUtil.chat("estate.entity.remove.failure"), "Unable to remove entity from the entity spawn whitelist.");
+        add(LangUtil.chat("estate.entity_tag.add.success"), "An entity tag was added to the entity spawn tag whitelist.");
+        add(LangUtil.chat("estate.entity_tag.add.failure"), "Unable to add entity tag to the entity spawn tag whitelist.");
+        add(LangUtil.chat("estate.entity_tag.remove.success"), "An entity tag was removed from the entity spawn tag whitelist.");
+        add(LangUtil.chat("estate.entity_tag.remove.failure"), "Unable to remove entity tag from the entity spawn tag whitelist.");
+        add(LangUtil.chat("estate.access_type.success"), "The access type was updated.");
+        add(LangUtil.chat("estate.access_type.failure"), "Unable to update the access type.");
+        add(LangUtil.chat("estate.access_type.unknown"), "The access type is either OPEN or CLOSED.");
+        add(LangUtil.chat("estate.details.failure"), "Unable to show the estate.");
+        add(LangUtil.chat("estate.unable_to_locate"), "Unable to find the estate.");
+        add(LangUtil.chat("estate.not_found"), "Estate Not Found");
+        add(LangUtil.chat("estate.not_found.detail"), "There is no estate named %s.");
+        add(LangUtil.chat("deed.citizen.nation_not_found"), "A nation with that name does not exist.");
+        add(LangUtil.chat("unable_locate_player.body"), "There is no player named %s.");
+        add(LangUtil.chat("give.unknown_item"), "There is no such item.");
+
+        // worlds of 2.x
+        add(LangUtil.chat("import.none"), "This world was not imported from version 2.");
+        add(LangUtil.chat("import.report"), "Import from version 2");
+        add(LangUtil.chat("import.report.body"), "%s of %s parcels imported, as %s estates, from %s.");
+        add(LangUtil.chat("import.report.more"), "...and %s more. See the server log.");
+
+        // marker
+        add(LangUtil.chat("zone_placement.begin_end_required"), "Mark both corners first.");
 
         /*
          *  Util.tooltips
@@ -386,6 +435,11 @@ public class LanguageGen extends LanguageProvider {
         add(LangUtil.tooltip("player_deed.usage"), "Can be used on any unclaimed land and within nations with OPEN borders.");
         add(LangUtil.tooltip("citizen_deed.usage"), "Can be used on any unclaimed land within parent nation and within nations with OPEN borders.");
         add(LangUtil.tooltip("nation_deed.usage"), "Can be used on any unclaimed land.");
+
+        // marker
+        add(LangUtil.tooltip("marker.corners"), "Use it on two blocks to mark the corners.");
+        add(LangUtil.tooltip("marker.claim"), "Use it on a corner to claim what lies between.");
+        add(LangUtil.tooltip("marker.switch"), "Sneak and use it to switch between Zone and Citizen.");
 
         // estate
         add(LangUtil.tooltip("estate.details"), "Click to view estate details");

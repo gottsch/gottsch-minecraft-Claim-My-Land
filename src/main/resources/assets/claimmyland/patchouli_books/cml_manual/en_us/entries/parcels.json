@@ -30,13 +30,13 @@
     {
       "type": "patchouli:text",
       "title": "Zone Parcel",
-      "text": "A Zone Parcel is a special Parcel that can only be placed inside a Nation Parcel. It is used to designate spaces where Players can claim land within the Nation (using Citizen Deeds, or Player Deeds if the Nation has Open borders). Zones are added to Nation Parcels using $(l:commands)Commands$(/l) or the $(l:tools)Zone Placement Tool$(/l) by the Nation Owner.",
+      "text": "A Zone Parcel is a special Parcel that can only be placed inside a Nation Parcel. It is used to designate spaces where Players can claim land within the Nation (using Citizen Deeds, or Player Deeds if the Nation has Open borders). Zones are added to Nation Parcels using $(l:commands)Commands$(/l) or the $(l:tools)Marker$(/l) by the Nation Owner.",
       "anchor": "zone_parcel"
     },
     {
       "type": "patchouli:text",
       "title": "Citizen Parcel",
-      "text": "A Citizen Parcel is a special Parcel that can only be placed inside a Nation or Zone Parcel. Only the Nation owner can add Citizen Parcels directly to a Nation Parcel (ie not inside a Zone) using $(l:commands)Commands$(/l) or the $(l:tools)Citizen Placement Tool$(/l).",
+      "text": "A Citizen Parcel is a special Parcel that can only be placed inside a Nation or Zone Parcel. Only the Nation owner can add Citizen Parcels directly to a Nation Parcel (ie not inside a Zone) using $(l:commands)Commands$(/l) or the $(l:tools)Marker$(/l).",
       "anchor": "citizen_parcel"
     },
     {

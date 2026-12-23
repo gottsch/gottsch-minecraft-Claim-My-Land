@@ -19,19 +19,13 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
-import mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper;
 import mod.gottsch.neo.claimmyland.core.command.helper.CommandResponseFormatter;
-import mod.gottsch.neo.claimmyland.core.parcel.Parcel;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Actor;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.level.ServerPlayer;
-import org.apache.commons.lang3.StringUtils;
 
-import java.util.Optional;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -40,103 +34,24 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
  * @author by Mark Gottschling on 2/22/2026
  */
 public class TransferParcelSubCommand implements SubCommand {
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(TRANSFER)
-
-                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                        .suggests(OWNER_ESTATE_NAMES)
-                        .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                .suggests(OWNER_ESTATE_PARCEL_NAMES)
-                                .then(Commands.argument(NEW_OWNER_NAME, StringArgumentType.string())
-                                        .suggests(PLAYER_NAMES)
-                                        .executes(source -> {
-                                            return transferParcel(source.getSource(),
-                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                    StringArgumentType.getString(source, PARCEL_NAME),
-                                                    StringArgumentType.getString(source, NEW_OWNER_NAME));
-                                        })
-                                )
-                        )
-                );
-    }
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(TRANSFER)
-                .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                        .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                                .then(Commands.argument(ESTATE_NAME, StringArgumentType.string())
-                                        .suggests(OPS_OWNER_ESTATE_NAMES)
-                                        .then(Commands.argument(PARCEL_NAME, StringArgumentType.string())
-                                                .suggests(OPS_OWNER_ESTATE_PARCEL_NAMES)
-                                                .then(Commands.argument(NEW_OWNER_NAME, StringArgumentType.string())
-                                                        .suggests(PLAYER_NAMES)
-                                                        .executes(source -> {
-                                                            return transferParcel(source.getSource(),
-                                                                    StringArgumentType.getString(source, OWNER_NAME),
-                                                                    StringArgumentType.getString(source, ESTATE_NAME),
-                                                                    StringArgumentType.getString(source, PARCEL_NAME),
-                                                                    StringArgumentType.getString(source, NEW_OWNER_NAME));
-                                                        })
-                                                )
-                                        )
-                                )
-                        )
-                );
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        return Commands.literal(TRANSFER).then(whose.then(SubCommand.text(ESTATE_NAME, whose.estates())
+                .then(SubCommand.text(PARCEL_NAME, whose.parcels(ESTATE_NAME))
+                        .then(SubCommand.text(NEW_OWNER_NAME, PLAYER_NAMES)
+                                .executes(whose.run((context, ownerId) -> transfer(context.getSource(), ownerId,
+                                        SubCommand.get(context, ESTATE_NAME), SubCommand.get(context, PARCEL_NAME),
+                                        SubCommand.get(context, NEW_OWNER_NAME))))))));
     }
 
-    public static int transferParcel(CommandSourceStack source, String estateName, String parcelName, String newOwnerName) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return transferParcel(source, player.getScoreboardName(), estateName, parcelName, newOwnerName);
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred transferring parcel:", e);
-            unexpectedError(source);
-            return 0;
-        }
-    }
-
-    public static int transferParcel(CommandSourceStack source, String ownerName, String estateName, String parcelName, String newOwnerName) {
-        Optional<UUID> owner = CommandHelper.getPlayerUuid(source, ownerName);
-        if (owner.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-
-        Optional<Parcel> parcel = CommandHelper.findParcelByOwnerEstate(source, owner.get(), estateName, parcelName);
-        if (parcel.isEmpty()) {
-            failure(source, "parcel.unable_to_locate");
-            return -1;
-        }
-
-        if (StringUtils.isBlank(newOwnerName)) {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-            return -1;
-        }
-
-        Optional<UUID> newOwner = CommandHelper.getPlayerUuid(source, newOwnerName);
-        if (newOwner.isEmpty()) {
-            sendUnableToLocatePlayerMessage(source, newOwnerName);
-            return -1;
-        }
-
-        try {
-            ParcelRegistry.transferParcelOwnership(source.getLevel(), parcel.get(), newOwner.get());
-        } catch(Exception e) {
-            failure(source, "parcel.transfer.failure");
-            return -1;
-        }
-
-        sendLines(source,
-                CommandResponseFormatter.formatParcelOwnershipTransferred(
-                        estateName,
-                        parcelName,
-                        parcel.get().getId(),
-                        ownerName,
-                        newOwnerName));
-
-        CommandHelper.save(source.getLevel());
-        return 1;
+    private static int transfer(CommandSourceStack source, UUID ownerId, String estateName, String parcelName,
+                                String newOwnerName) {
+        return withParcel(source, ownerId, estateName, parcelName, "parcel.transfer.failure", holding ->
+                withPlayer(source, newOwnerName, newOwnerId -> finish(source,
+                        Claims.service().transferParcel(Actor.player(ownerId), holding.parcel().id(), newOwnerId),
+                        "parcel.transfer.failure", transferred -> sendLines(source,
+                                CommandResponseFormatter.formatParcelOwnershipTransferred(estateName, parcelName,
+                                        holding.parcel().id(), Claims.playerName(ownerId), newOwnerName)))));
     }
 }

@@ -19,19 +19,15 @@
 
 package mod.gottsch.neo.claimmyland.core.command;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.command.helper.ParcelDisplayFormatter;
-import mod.gottsch.neo.claimmyland.core.registry.ParcelRegistry;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
@@ -42,55 +38,19 @@ import static mod.gottsch.neo.claimmyland.core.command.helper.CommandHelper.*;
 public class ListParcelsSubCommand implements SubCommand {
 
     @Override
-    public LiteralArgumentBuilder<CommandSourceStack> build() {
-        return Commands.literal(LIST)
-                .executes(source -> {
-                    return list(source.getSource());
-                });
-    }
-
-    @Override
-    public LiteralArgumentBuilder<CommandSourceStack> buildOps() {
-        return Commands.literal(LIST)
-                .then(Commands.literal(BY_OWNER)
-                        .then(Commands.argument(OWNER_NAME, StringArgumentType.string())
-                                .suggests(OPS_ESTATE_OWNER_NAMES)
-                                .executes(source -> {
-                                    return list(source.getSource(),
-                                            StringArgumentType.getString(source, OWNER_NAME));
-                                })
-                        )
-                );
-    }
-
-    private static int list(CommandSourceStack source) {
-        try {
-            ServerPlayer player = source.getPlayerOrException();
-            return list(source, player.getUUID(), false);
-        } catch(Exception e) {
-            ClaimMyLand.LOGGER.error("an error occurred listing estates:", e);
-            failure(source, "unexpected_error");
+    public LiteralArgumentBuilder<CommandSourceStack> build(Whose whose) {
+        if (whose == Whose.OWN) {
+            return Commands.literal(LIST).executes(whose.run((context, ownerId) ->
+                    list(context.getSource(), ownerId, false)));
         }
-        return 1;
+        return Commands.literal(LIST).then(Commands.literal(BY_OWNER).then(SubCommand.text(OWNER_NAME, OWNERS)
+                .executes(whose.run((context, ownerId) -> list(context.getSource(), ownerId, true)))));
     }
 
-    // ops version
-    private static int list(CommandSourceStack source, String ownerName) {
-        Optional<UUID> ownerUuid = getPlayerUuid(source, ownerName);
-        if (ownerUuid.isPresent()) {
-            return list(source, ownerUuid.get(), true);
-        } else {
-            sendUnableToLocatePlayerMessage(source, ownerName);
-        }
-        return 1;
-    }
-
-    private static int list(CommandSourceStack source, UUID ownerUuid, boolean isOps) {
-        List<Component> messages = new ArrayList<>();
-
-        ParcelDisplayFormatter.formatParcelList(source.getLevel(), messages, ParcelRegistry.findByOwner(ownerUuid), isOps);
-        sendLines(source, messages);
-
-        return 1;
+    private static int list(CommandSourceStack source, UUID ownerId, boolean isOps) {
+        List<Component> lines = new ArrayList<>();
+        ParcelDisplayFormatter.formatParcelList(source.getLevel(), lines, Claims.store().ownedBy(ownerId), isOps);
+        sendLines(source, lines);
+        return DONE;
     }
 }

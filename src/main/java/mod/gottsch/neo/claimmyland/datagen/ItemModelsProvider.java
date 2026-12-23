@@ -20,8 +20,10 @@
 package mod.gottsch.neo.claimmyland.datagen;
 
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
+import mod.gottsch.neo.claimmyland.core.item.MarkerItem;
 import mod.gottsch.neo.claimmyland.core.item.ModItems;
 import net.minecraft.data.PackOutput;
+import net.neoforged.neoforge.client.model.generators.ModelFile;
 import net.neoforged.neoforge.client.model.generators.ItemModelProvider;
 import net.neoforged.neoforge.common.data.ExistingFileHelper;
 
@@ -71,8 +73,10 @@ public class ItemModelsProvider extends ItemModelProvider {
 		// tools
 //		singleTexture("zoning_tool",
 //				mcLoc("item/handheld"), "layer0", modLoc("item/zoning_tool"));
-		withExistingParent(ModItems.ZONING_PLACEMENT_TOOL.getId().getPath(), modLoc("block/zone_placement"));
-		withExistingParent(ModItems.CITIZEN_PLACEMENT_TOOL.getId().getPath(), modLoc("block/citizen_placement"));
+		// the marker looks like the corners it places
+		withExistingParent(ModItems.MARKER.getId().getPath(), modLoc("block/zone_placement"))
+				.override().predicate(MarkerItem.CITIZEN_PROPERTY, 1)
+				.model(new ModelFile.UncheckedModelFile(modLoc("block/citizen_placement"))).end();
 
 		singleTexture(ModItems.IRON_NAME_TAG.getId().getPath(),
 				mcLoc("item/generated"), "layer0", modLoc("item/iron_name_tag"));
