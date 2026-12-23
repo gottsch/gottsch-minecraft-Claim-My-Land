@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pistons could take blocks out of a parcel** — a sticky piston outside could pull blocks out. Vertical
   pistons, pistons in a chunk without parcels, and blocks moved sideways by slime or honey weren't
   checked at all. Now every block that a piston moves or breaks is checked, both where it is and where
-  it goes, and so is the piston's arm.
+  it goes, and so is the piston's arm. A sticky piston that isn't allowed to pull a block lets go of it and
+  retracts, as it does with obsidian.
 - **Pistons on one parcel could move blocks on a neighbour's** — a piston now acts for the owner of the
   land it stands on. It works in all parcels of that owner, and in parcels where that owner is
   whitelisted. A piston on unclaimed land can't move blocks into or out of any parcel, even your own.

@@ -3,7 +3,8 @@
   "package": "mod.gottsch.neo.claimmyland.core.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "FireBlockMixin"
+    "FireBlockMixin",
+    "PistonBaseBlockMixin"
   ],
   "injectors": {
     "defaultRequire": 1

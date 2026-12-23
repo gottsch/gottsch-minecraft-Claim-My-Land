@@ -38,6 +38,7 @@ import mod.gottsch.neo.gottschcore.spatial.Coords;
 import mod.gottsch.neo.gottschcore.spatial.ICoords;
 import mod.gottsch.neo.gottschcore.world.WorldInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.TickTask;
@@ -55,10 +56,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlockContainer;
-import net.minecraft.world.level.block.piston.PistonHeadBlock;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.PistonType;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
@@ -635,37 +634,48 @@ public class ModEvents {
         }
     }
 
+    /**
+     * Stops a piston from extending. It may always retract, as cancelling that would leave it stuck. What a
+     * retracting piston pulls is checked just before, in {@link #isPullPrevented}.
+     */
     @SubscribeEvent
     public static void onPiston(final PistonEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel level)) {
-            return;
+        if (event.getPistonMoveType() == PistonEvent.PistonMoveType.EXTEND
+                && event.getLevel() instanceof ServerLevel level
+                && isPistonMovePrevented(level, event.getPos(), event.getDirection(), true)) {
+            event.setCanceled(true);
         }
+    }
 
+    /**
+     * Whether a sticky piston that is about to retract has to let go of the blocks in front of it, because it
+     * may not move one of them.
+     */
+    public static boolean isPullPrevented(ServerLevel level, BlockPos piston, Direction facing) {
+        return isPistonMovePrevented(level, piston, facing, false);
+    }
+
+    private static boolean isPistonMovePrevented(ServerLevel level, BlockPos piston, Direction facing,
+                                                 boolean isExtending) {
         // chunk pre-filter, for every block that the piston can reach
-        BlockPos piston = event.getPos();
         String dimension = getDimensionString(level);
         if (!ParcelChunkIndex.isAnyChunkClaimed(piston.getX(), piston.getZ(), PISTON_REACH, dimension)) {
-            return;
+            return false;
         }
 
         if (!Config.SERVER.protection.enablePistionEvent.get()) {
-            return;
+            return false;
         }
 
         // check dimension
         if (!isInProtectedDimension(level)) {
-            return;
+            return false;
         }
 
-        PistonStructureResolver structure = event.getStructureHelper();
-        if (structure == null) {
-            return;
-        }
-
-        BlockPos armPos = event.getFaceOffsetPos();
-        boolean isExtending = event.getPistonMoveType() == PistonEvent.PistonMoveType.EXTEND;
+        PistonStructureResolver structure = new PistonStructureResolver(level, piston, facing, isExtending);
+        BlockPos armPos = piston.relative(facing);
         if (!(isExtending ? structure.resolve() : resolvePull(level, armPos, structure))) {
-            return; // nothing will move
+            return false; // nothing will move
         }
 
         Set<BlockPos> affected = new HashSet<>(structure.getToDestroy());
@@ -680,24 +690,24 @@ public class ModEvents {
         for (BlockPos pos : affected) {
             if (ParcelChunkIndex.isChunkClaimed(pos.getX(), pos.getZ(), dimension)
                     && !ParcelRegistry.isPistonAllowed(Coords.of(piston), Coords.of(pos), dimension)) {
-                event.setCanceled(true);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /**
-     * Finds the blocks that a retracting piston will pull. At the time of the event the arm is still in the
-     * way, so nothing would be found. The game removes the arm before it looks, so this does the same, but
-     * only in the chunk's data: no block updates, and nothing is sent to players.
+     * Finds the blocks that a retracting sticky piston will pull. Its arm is still in the way, so nothing
+     * would be found. The game removes the arm before it looks, so this does the same, but only in the
+     * chunk's data: no block updates, and nothing is sent to players.
      *
      * @return false if the piston won't pull anything
      */
     private static boolean resolvePull(ServerLevel level, BlockPos armPos, PistonStructureResolver structure) {
         BlockState arm = level.getBlockState(armPos);
-        // the arm of a moving piston is a MOVING_PISTON. both have the type.
-        if (!arm.hasProperty(PistonHeadBlock.TYPE) || arm.getValue(PistonHeadBlock.TYPE) != PistonType.STICKY) {
-            return false;
+        // the arm of a moving piston is a MOVING_PISTON
+        if (!arm.is(Blocks.PISTON_HEAD) && !arm.is(Blocks.MOVING_PISTON)) {
+            return structure.resolve();
         }
 
         LevelChunkSection section = level.getChunk(armPos).getSection(level.getSectionIndex(armPos.getY()));
