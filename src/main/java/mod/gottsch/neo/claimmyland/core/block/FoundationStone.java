@@ -20,10 +20,8 @@
 package mod.gottsch.neo.claimmyland.core.block;
 
 import mod.gottsch.neo.claimmyland.core.block.entity.FoundationStoneBlockEntity;
-import mod.gottsch.neo.claimmyland.server.ClaimSync;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -84,9 +82,9 @@ public abstract class FoundationStone extends BaseEntityBlock {
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState state2, boolean b) {
-        if (level instanceof ServerLevel serverLevel && !state.is(state2.getBlock())
+        if (!level.isClientSide() && !state.is(state2.getBlock())
                 && level.getBlockEntity(pos) instanceof FoundationStoneBlockEntity stone) {
-            ClaimSync.hideBorder(serverLevel, stone);
+            stone.hideBorder();
         }
         super.onRemove(state, level, pos, state2, b);
     }

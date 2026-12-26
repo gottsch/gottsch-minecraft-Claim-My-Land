@@ -75,7 +75,7 @@ public record ClaimSettings(int parcelBuffer, int nationBuffer, int nationReserv
     }
 
     /** Zones have none, since they lie inside a nation that has one. */
-    int buffer(EstateType type) {
+    public int buffer(EstateType type) {
         return switch (type) {
             case NATION -> nationBuffer;
             case ZONE -> 0;

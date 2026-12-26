@@ -19,14 +19,10 @@
  */
 package mod.gottsch.neo.claimmyland.core.setup;
 
-import mod.gottsch.neo.claimmyland.client.hud.ParcelHud;
-import mod.gottsch.neo.claimmyland.client.renderer.ParcelBorderRenderer;
-import mod.gottsch.neo.claimmyland.core.integration.journeymap.ParcelMapTooltipRenderer;
 import mod.gottsch.neo.claimmyland.core.item.MarkerItem;
 import mod.gottsch.neo.claimmyland.core.item.ModItems;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.common.NeoForge;
 
 /**
  *
@@ -43,9 +39,6 @@ public class ClientSetup {
         event.enqueueWork(() -> {
             ItemProperties.register(ModItems.MARKER.get(), MarkerItem.CITIZEN_PROPERTY, (marker, level, holder, seed) ->
                     MarkerItem.getMode(marker) == MarkerItem.Mode.CITIZEN ? 1 : 0);
-            NeoForge.EVENT_BUS.register(ParcelHud.class);
-            NeoForge.EVENT_BUS.register(ParcelBorderRenderer.class);
-            NeoForge.EVENT_BUS.register(ParcelMapTooltipRenderer.class);
         });
     }
 }

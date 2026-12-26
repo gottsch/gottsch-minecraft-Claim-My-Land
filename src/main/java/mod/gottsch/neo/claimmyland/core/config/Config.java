@@ -18,21 +18,26 @@
 package mod.gottsch.neo.claimmyland.core.config;
 
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
+import mod.gottsch.neo.claimmyland.core.claim.AccessGroup;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.EstateType;
+import mod.gottsch.neo.claimmyland.core.claim.Visitors;
 import mod.gottsch.neo.claimmyland.core.util.StructurePolicyFactory;
 import mod.gottsch.neo.gottschcore.config.AbstractConfig;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 
@@ -44,6 +49,8 @@ public class Config extends AbstractConfig {
 	public static final String GENERAL_CATEGORY = "general";
 	public static final String PROTECTION_CATEGORY = "protection";
 	public static final String UNDERLINE_DIV = "------------------------------";
+	/** The names and descriptions in the settings screen are under this, followed by the name of the setting. */
+	private static final String TEXT = ClaimMyLand.MOD_ID + ".configuration.";
 
 	public static final ModConfigSpec COMMON_SPEC;
 	public static final CommonConfig COMMON;
@@ -79,6 +86,25 @@ public class Config extends AbstractConfig {
 		if (event.getConfig().getSpec() == SERVER_SPEC) {
 			StructurePolicyFactory.invalidate();
 			ClaimMyLand.reinitBackup();
+		}
+	}
+
+	// ------------------------------------------------------------------ what may be in the lists
+
+	private static boolean isId(Object value) {
+		return value instanceof String text && !text.isBlank() && ResourceLocation.tryParse(text) != null;
+	}
+
+	/** The ID of a structure, or a tag, which starts with #. */
+	private static boolean isStructure(Object value) {
+		return value instanceof String text && isId(text.startsWith("#") ? text.substring(1) : text);
+	}
+
+	private static boolean isUuid(Object value) {
+		try {
+			return value instanceof String text && UUID.fromString(text).toString().equals(text);
+		} catch (IllegalArgumentException e) {
+			return false;
 		}
 	}
 
@@ -144,7 +170,6 @@ public class Config extends AbstractConfig {
 	 * 
 	 */
 	public static class Gui {
-		public ModConfigSpec.BooleanValue enableProtectionChatMessages;
 		public ModConfigSpec.BooleanValue enableParcelEntryTitle;
 		public ModConfigSpec.IntValue parcelEntryCooldownSeconds;
 		public ModConfigSpec.IntValue parcelEntryFadeInTicks;
@@ -153,11 +178,7 @@ public class Config extends AbstractConfig {
 		public ModConfigSpec.BooleanValue showParcelHud;
 
 		public Gui(final ModConfigSpec.Builder builder) {
-			builder.comment(CATEGORY_DIV, " Client GUI properties for Protect It  mod.", CATEGORY_DIV).push("GUI");
-			enableProtectionChatMessages = builder
-					.comment(" Enables protection messages in chat. If enabled, when protection is triggered, a message will display in the chat.")
-					.define("enableProtectionChatMessages", false);
-
+			builder.comment(CATEGORY_DIV, " Client GUI properties for Claim My Land mod.", CATEGORY_DIV).push("GUI");
 			enableParcelEntryTitle = builder
 					.comment("If true, a title overlay is shown when entering a Nation, Citizen,",
 							"or Player parcel. The server config enableParcelEntryTitle must also",
@@ -188,7 +209,6 @@ public class Config extends AbstractConfig {
 			showParcelHud = builder
 					.comment("Show the in-world parcel HUD overlay when standing inside a claimed parcel.",
 							"Disable to hide the HUD without affecting gameplay or server behavior.")
-					.translation("config.claimmyland.client.show_parcel_hud")
 					.define("showParcelHud", true);
 
 			builder.pop();
@@ -218,7 +238,7 @@ public class Config extends AbstractConfig {
 		public final ModConfigSpec.IntValue maxAreaPerPlayer;
 
 		General(final ModConfigSpec.Builder builder) {
-			builder.comment(CATEGORY_DIV, " General properties for Protect It  mod.", CATEGORY_DIV).push(GENERAL_CATEGORY);
+			builder.comment(CATEGORY_DIV, " General properties for Claim My Land mod.", CATEGORY_DIV).push(GENERAL_CATEGORY);
 
 			parcelsPerPlayer = builder
 					.comment(" The number of estates each player can own per world. An estate is one or more parcels under one name.",
@@ -233,7 +253,7 @@ public class Config extends AbstractConfig {
 			parcelBufferRadius = builder
 					.comment(" A buffer between parcels. Another parcel cannot be built within this area.",
 							" This is a radius beyond (or in addition to) the parcel border.",
-							" Ex. parcel size = 10x10x10, with a buffer radius = 3. The total size = 13x13x13",
+							" Ex. parcel size = 10x10x10, with a buffer radius = 3. The total size = 16x16x16",
 							" that another parcel cannot build within.",
 							" Note that the buffer is between parcel borders, not other buffers, meaning if 2 parcels",
 							" both have a buffer = 3, there is a buffer of 3 between the parcels, not 6.")
@@ -254,6 +274,8 @@ public class Config extends AbstractConfig {
 							"disabling this prevents all clients from seeing titles regardless",
 							"of their individual client settings.",
 							"Default: true.")
+					// the client has a setting with the same name
+					.translation(TEXT + "general.enableParcelEntryTitle")
 					.define("enableParcelEntryTitle", true);
 
 			foundationStoneCentered = builder
@@ -267,7 +289,7 @@ public class Config extends AbstractConfig {
 							"These players can use /cml-ops commands without being server operators.",
 							"Format: UUID strings e.g. [\"550e8400-e29b-41d4-a716-446655440000\"]",
 							"Default: empty list.")
-					.defineListAllowEmpty("opsList", Collections.emptyList(), o -> o instanceof String);
+					.defineListAllowEmpty("opsList", Collections.emptyList(), () -> new UUID(0, 0).toString(), Config::isUuid);
 
 			nationOutposts = builder
 					.comment("If true, a nation may have land that does not touch the rest of the nation.",
@@ -314,25 +336,14 @@ public class Config extends AbstractConfig {
 	}
 
 	public static class Borders {
-		public ModConfigSpec.IntValue borderStoneLifeSpan;
 		public ModConfigSpec.IntValue foundationStoneLifeSpan;
-		public ModConfigSpec.IntValue nationBorderHeight;
-		// default 20, min 1, max 256
 
 		Borders(final ModConfigSpec.Builder builder) {
-			builder.comment(CATEGORY_DIV, " General properties for Protect It  mod.", CATEGORY_DIV).push(GENERAL_CATEGORY);
-
-			borderStoneLifeSpan = builder
-					.comment(" The life span of a border stone in ticks.")
-					.defineInRange("borderStoneLifeSpan", 6000, 1200, Integer.MAX_VALUE);
+			builder.comment(CATEGORY_DIV, " General properties for Claim My Land mod.", CATEGORY_DIV).push(GENERAL_CATEGORY);
 
 			foundationStoneLifeSpan = builder
 					.comment(" The life span of a foundation stone in ticks.")
 					.defineInRange("foundationStoneLifeSpan", 6000, 1200, Integer.MAX_VALUE);
-
-			nationBorderHeight = builder
-					.comment(" Height in blocks of the visual border and buffer wall for Nation parcels.")
-					.defineInRange("nationBorderHeight", 20, 1, 256);
 
 			builder.pop();
 		}
@@ -426,12 +437,13 @@ public class Config extends AbstractConfig {
 	}
 
 	/**
-	 * What visitors may do on newly claimed land, until its owner changes it.
+	 * What visitors may do on newly claimed land, until its owner changes it. There is a section for each type of
+	 * estate, with a setting for each group.
 	 *
 	 * @author Mark Gottschling on 12/23/2026
 	 */
 	public static class VisitorAccess {
-		public final Map<EstateType, ModConfigSpec.ConfigValue<List<? extends String>>> starting =
+		public final Map<EstateType, Map<AccessGroup, ModConfigSpec.EnumValue<Visitors>>> starting =
 				new EnumMap<>(EstateType.class);
 
 		VisitorAccess(final ModConfigSpec.Builder builder) {
@@ -441,17 +453,29 @@ public class Config extends AbstractConfig {
 					" Blocks:    doors, buttons, storage, crafting, seats, other",
 					" Items:     vehicles (boats and minecarts)",
 					" Creatures: animals, villagers, monsters (whether they may spawn)",
-					" Each can be set to everyone, nobody or, in nations and zones, citizens.",
-					" What is not listed is set to nobody. ex. [\"doors=everyone\", \"storage=citizens\"]",
+					" Citizens are those who own a citizen parcel in the nation. Only nations and zones have them.",
 					CATEGORY_DIV).push("visitorAccess");
 			for (EstateType type : EstateType.values()) {
-				List<String> settings = AccessPolicy.startingFor(type).groups().entrySet().stream()
-						.map(entry -> (entry.getKey() + "=" + entry.getValue()).toLowerCase(Locale.ROOT)).toList();
-				starting.put(type, builder.defineListAllowEmpty(type.name().toLowerCase(Locale.ROOT), settings,
-						() -> "doors=everyone",
-						setting -> setting instanceof String text && AccessPolicy.isSetting(type, text)));
+				builder.push(type.name().toLowerCase(Locale.ROOT));
+				Map<AccessGroup, ModConfigSpec.EnumValue<Visitors>> groups = new EnumMap<>(AccessGroup.class);
+				for (AccessGroup group : AccessGroup.values()) {
+					List<Visitors> choices = Arrays.stream(Visitors.values())
+							.filter(visitors -> AccessPolicy.NONE.withGroup(group, visitors).isFitFor(type)).toList();
+					groups.put(group, builder.defineEnum(group.name().toLowerCase(Locale.ROOT),
+							AccessPolicy.startingFor(type).group(group), choices));
+				}
+				starting.put(type, groups);
+				builder.pop();
 			}
 			builder.pop();
+		}
+
+		public AccessPolicy startingFor(EstateType type) {
+			AccessPolicy policy = AccessPolicy.NONE;
+			for (Map.Entry<AccessGroup, ModConfigSpec.EnumValue<Visitors>> setting : starting.get(type).entrySet()) {
+				policy = policy.withGroup(setting.getKey(), setting.getValue().get());
+			}
+			return policy;
 		}
 	}
 
@@ -467,7 +491,8 @@ public class Config extends AbstractConfig {
 
 			enabled = builder
 					.comment(" Enable the rolling JSON backup system.",
-							" Backups are written to world/data/claimmyland/backups/")
+							" Backups are written to data/claimmyland/ in the folder of the world.")
+					.translation(TEXT + "backup.enabled")
 					.define("enabled", true);
 
 			intervalMinutes = builder
@@ -498,6 +523,7 @@ public class Config extends AbstractConfig {
 			enabled = builder
 					.comment(" When true, players cannot claim land that overlaps certain structures.",
 							" See denyStructures and warnStructures to customise which ones.")
+					.translation(TEXT + "structureProtection.enabled")
 					.define("enabled", true);
 
 			denyStructures = builder
@@ -513,7 +539,7 @@ public class Config extends AbstractConfig {
 									"minecraft:bastion_remnant",
 									"minecraft:end_city"
 							),
-							String.class::isInstance);
+							() -> "minecraft:village_plains", Config::isStructure);
 
 			warnStructures = builder
 					.comment(" Structures that trigger a warning but still allow the claim.",
@@ -525,7 +551,7 @@ public class Config extends AbstractConfig {
 									"#minecraft:on_woodland_explorer_maps",
 									"#minecraft:on_ocean_explorer_maps"
 							),
-							String.class::isInstance);
+							() -> "minecraft:village_plains", Config::isStructure);
 
 			builder.pop();
 		}
@@ -546,7 +572,7 @@ public class Config extends AbstractConfig {
 							" Example: [\"minecraft:the_nether\", \"minecraft:the_end\"]")
 					.defineListAllowEmpty("excludedDimensions",
 							List.of(),
-							String.class::isInstance);
+							() -> "minecraft:the_nether", Config::isId);
 
 			builder.pop();
 		}
@@ -567,7 +593,8 @@ public class Config extends AbstractConfig {
 
 	public static class Rendering {
 		public ModConfigSpec.IntValue borderRenderRadius;
-		public final ModConfigSpec.IntValue conflictHighlightTimeoutSeconds;
+		public final ModConfigSpec.BooleanValue showDashedLines;
+		public final ModConfigSpec.BooleanValue showMapLabels;
 
 		Rendering(final ModConfigSpec.Builder builder) {
 			builder.comment(CATEGORY_DIV,
@@ -580,11 +607,18 @@ public class Config extends AbstractConfig {
 							" Default: 256.")
 					.defineInRange("borderRenderRadius", 256, 64, 2048);
 
-			conflictHighlightTimeoutSeconds = builder
-					.comment(" How long (in seconds) conflict highlights remain visible after a Foundation Stone",
-							" preview clears. Highlights also clear if the player moves 32+ blocks away.",
-							" Range: 10–300. Default: 60.")
-					.defineInRange("conflictHighlightTimeoutSeconds", 60, 10, 300);
+			showDashedLines = builder
+					.comment(" Whether borders have dashed lines where blocks are in the way: down the corners, and around",
+							" the bottom. They show how deep the land goes, also that which you are about to claim.",
+							" If false, only the lines that you can see are drawn.",
+							" Default: true.")
+					.define("showDashedLines", true);
+
+			showMapLabels = builder
+					.comment(" Whether JourneyMap shows the names of estates on the map. The colours stay either way,",
+							" and the full map still shows the name of what is under the mouse.",
+							" Default: true.")
+					.define("showMapLabels", true);
 
 			builder.pop();
 		}

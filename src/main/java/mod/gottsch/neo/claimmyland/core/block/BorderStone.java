@@ -29,7 +29,6 @@ import mod.gottsch.neo.claimmyland.core.item.GoldNameTagItem;
 import mod.gottsch.neo.claimmyland.core.item.IronNameTagItem;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.claimmyland.server.ClaimMessages;
-import mod.gottsch.neo.claimmyland.server.ClaimSync;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.claimmyland.server.service.Actor;
 import mod.gottsch.neo.claimmyland.server.service.Outcome;
@@ -37,7 +36,6 @@ import mod.gottsch.neo.claimmyland.server.service.Refusal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
@@ -253,8 +251,7 @@ public class BorderStone extends BaseEntityBlock {
         return null;
     }
 
-    // first
-    /** With an item, this comes before {@link #onPlace}. */
+    /** With an item, this comes before {@link #onPlace}, and the stone does not know its parcel yet. */
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state,
                             @Nullable LivingEntity entity, ItemStack itemStack) {
@@ -262,6 +259,8 @@ public class BorderStone extends BaseEntityBlock {
         if (!level.isClientSide() && entity instanceof ServerPlayer player
                 && level.getBlockEntity(pos) instanceof BorderStoneBlockEntity stone) {
             stone.setPlacingPlayerId(player.getUUID());
+            stone.setChanged();
+            stone.showBorder();
         }
     }
 
@@ -281,9 +280,9 @@ public class BorderStone extends BaseEntityBlock {
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean b) {
-        if (level instanceof ServerLevel serverLevel && !state.is(newState.getBlock())
+        if (!level.isClientSide() && !state.is(newState.getBlock())
                 && level.getBlockEntity(pos) instanceof BorderStoneBlockEntity stone) {
-            ClaimSync.hideBorder(serverLevel, stone);
+            stone.hideBorder();
         }
         super.onRemove(state, level, pos, newState, b);
     }

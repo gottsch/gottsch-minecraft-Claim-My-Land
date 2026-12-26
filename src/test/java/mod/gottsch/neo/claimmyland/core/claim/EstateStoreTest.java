@@ -54,6 +54,21 @@ class EstateStoreTest {
     }
 
     @Test
+    void aStoreThatFollowsAnotherKeepsItsRevisions() {
+        EstateStore follower = new EstateStore();
+        Estate estate = estate(EstateType.PERSONAL, ANN, null, box(0, 0, 10, 10));
+        for (int i = 1; i <= 3; i++) {
+            Estate stored = store.apply(EstateChange.put(estate.withName("name " + i))).get(0);
+            assertEquals(i, stored.revision());
+            if (i != 2) {
+                follower.replay(EstateChange.put(stored));
+                assertEquals(stored, follower.get(estate.id()).orElseThrow());
+            }
+        }
+        assertEquals(List.of(), follower.verify());
+    }
+
+    @Test
     void theDeepestTypeWins() {
         Estate nation = world.claim(EstateType.NATION, ANN, null, box(0, 0, 100, 100));
         // a tall thin zone and a wide shallow citizen: 2.x picked the zone here, since it is smaller
@@ -154,7 +169,7 @@ class EstateStoreTest {
                 EstateChange.put(fine, estate(EstateType.PERSONAL, ANN, null, fine.parcels().get(0))),
                 // changes what an estate is
                 EstateChange.put(fine, new Estate(home.id(), EstateType.PARK, BOB, "park", null,
-                        AccessPolicy.NONE, home.parcels(), Set.of(), false, 1, Set.of())));
+                        AccessPolicy.NONE, home.parcels(), List.of(), false, 1, Set.of())));
         for (EstateChange change : contradictions) {
             assertThrows(IllegalArgumentException.class, () -> store.apply(change));
             assertEquals(Set.copyOf(all), Set.copyOf(store.all()));

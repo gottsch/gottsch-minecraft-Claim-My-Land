@@ -62,6 +62,11 @@ public record Outcome(Refusal refusal, List<Problem> problems, Estate estate, bo
         return refusal == null;
     }
 
+    /** Refused for a reason that a client cannot find out by itself. */
+    public boolean isServerOnly() {
+        return refusal != null && refusal != Refusal.RULES;
+    }
+
     /** The first thing that is wrong with the land, which is the one to tell the player. */
     public Optional<Reason> reason() {
         return problems.stream().map(Problem::reason).findFirst();

@@ -30,6 +30,11 @@ public final class ColumnSet {
 
     public static final ColumnSet EMPTY = new ColumnSet(Map.of());
 
+    // two halves of a long hash to x ^ z, which most chunks of a square share. An odd factor spreads them
+    // out, and multiplying by its inverse gives the halves back.
+    private static final long SPREAD = 0x9E3779B97F4A7C15L;
+    private static final long GATHER = 0xF1DE83E19937733DL;
+
     private final Map<Long, ChunkMask> chunks;
 
     private ColumnSet(Map<Long, ChunkMask> chunks) {
@@ -63,17 +68,16 @@ public final class ColumnSet {
         return builder.build();
     }
 
-    /** Same layout as Minecraft's {@code ChunkPos.asLong}. */
     public static long chunkKey(int chunkX, int chunkZ) {
-        return chunkX & 0xFFFFFFFFL | (chunkZ & 0xFFFFFFFFL) << 32;
+        return (chunkX & 0xFFFFFFFFL | (long) chunkZ << 32) * SPREAD;
     }
 
     public static int chunkX(long key) {
-        return (int) key;
+        return (int) (key * GATHER);
     }
 
     public static int chunkZ(long key) {
-        return (int) (key >>> 32);
+        return (int) (key * GATHER >>> 32);
     }
 
     /** Chunk key to mask. Chunks without a column are left out. */

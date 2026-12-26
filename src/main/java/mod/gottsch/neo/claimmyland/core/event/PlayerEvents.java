@@ -27,7 +27,6 @@ import mod.gottsch.neo.claimmyland.server.ClaimSync;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.claimmyland.server.Protection;
 import mod.gottsch.neo.claimmyland.server.service.Actor;
-import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -42,7 +41,6 @@ import net.neoforged.neoforge.event.entity.living.MobSpawnEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.HashSet;
 import java.util.List;
@@ -55,16 +53,19 @@ import java.util.UUID;
 @EventBusSubscriber(modid = ClaimMyLand.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
 public class PlayerEvents {
 
-    /** In ticks. Everything is sent again every five minutes, in case a client missed something. */
-    private static final int RESYNC_INTERVAL = 6000;
-
     // ------------------------------------------------------------------ telling the client
+
+    /** Joining, respawning and changing dimension need nothing more, since each has a next tick. */
+    @SubscribeEvent
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ClaimSync.tick(player);
+        }
+    }
 
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            // the client is not ready for this in the tick in which it joins
-            player.getServer().tell(new TickTask(player.getServer().getTickCount() + 1, () -> ClaimSync.sendAll(player)));
             applyAutoWhitelist(player);
         }
     }
@@ -77,31 +78,8 @@ public class PlayerEvents {
     }
 
     @SubscribeEvent
-    public static void onPlayerChangeDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            // the client forgets where it stood
-            ClaimSync.forget(player);
-            ClaimSync.sendAll(player);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onPlayerTick(PlayerTickEvent.Post event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            ClaimSync.tick(player);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
-        if (event.getServer().getTickCount() % RESYNC_INTERVAL == 0) {
-            event.getServer().getPlayerList().getPlayers().forEach(ClaimSync::sendAll);
-        }
-    }
-
-    @SubscribeEvent
     public static void onChunkWatch(ChunkWatchEvent.Watch event) {
-        ClaimSync.chunkWatched(event.getPlayer(), event.getPos());
+        ClaimSync.chunkWatched(event.getPlayer(), event.getChunk());
     }
 
     // ------------------------------------------------------------------ who is who

@@ -24,6 +24,7 @@ import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.BlockException;
 import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
+import mod.gottsch.neo.claimmyland.core.claim.BorderMark;
 import mod.gottsch.neo.claimmyland.core.claim.CircleFootprint;
 import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
@@ -82,15 +83,16 @@ class WorldClaimsTest {
                         new BlockSpot("minecraft:the_nether", 8, 0, 24), new BlockException("minecraft:barrel",
                                 AccessGroup.STORAGE, Visitors.EVERYONE)),
                 Map.of(EstateFlag.PREVENT_FIRE_SPREAD, false, EstateFlag.AUTO_WHITELIST, true), NationAccess.OPEN);
+        UUID west = UUID.randomUUID();
         Estate nation = new Estate(nationId, EstateType.NATION, UUID.randomUUID(), "Nation of Gar", null, access,
-                List.of(new Parcel(UUID.randomUUID(), "West", OVERWORLD, new RectFootprint(-100, -50, 100, 60), -64, 319,
+                List.of(new Parcel(west, "West", OVERWORLD, new RectFootprint(-100, -50, 100, 60), -64, 319,
                                 DeedBudget.columns(6000, 200)),
                         new Parcel(UUID.randomUUID(), null, "minecraft:the_nether", new CircleFootprint(-7, 9, 31), 0, 90,
                                 DeedBudget.blocks(90_000, 64))),
-                Set.of(UUID.randomUUID()), false, 7, Set.of(UUID.randomUUID()));
+                List.of(new BorderMark(UUID.randomUUID(), west, -12)), false, 7, Set.of(UUID.randomUUID()));
         Estate citizen = new Estate(UUID.randomUUID(), EstateType.CITIZEN, UUID.randomUUID(), "Home \"1\"", nationId,
                 AccessPolicy.NONE, List.of(new Parcel(UUID.randomUUID(), "", OVERWORLD, new RectFootprint(-90, -40, 5, 9),
-                -64, -64, DeedBudget.fixed(5, 1, 9))), Set.of(), true, 1, Set.of());
+                -64, -64, DeedBudget.fixed(5, 1, 9))), List.of(), true, 1, Set.of());
         Estate park = Estate.create(UUID.randomUUID(), EstateType.PARK, null, "Spawn", null, AccessPolicy.NONE,
                 List.of(new Parcel(UUID.randomUUID(), null, OVERWORLD, new CircleFootprint(500, 500, 40), 50, 80,
                         DeedBudget.blocks(100_000, 100))));

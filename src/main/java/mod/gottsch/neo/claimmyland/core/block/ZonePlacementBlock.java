@@ -44,7 +44,7 @@ public class ZonePlacementBlock extends PlacementBlock {
     }
 
     @Override
-    protected MarkerItem.Mode getMode() {
+    public MarkerItem.Mode getMode() {
         return MarkerItem.Mode.ZONE;
     }
 

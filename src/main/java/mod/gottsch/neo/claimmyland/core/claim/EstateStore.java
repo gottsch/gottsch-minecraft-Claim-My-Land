@@ -123,12 +123,24 @@ public final class EstateStore implements EstateView {
      *                                  changed then.
      */
     public List<Estate> apply(EstateChange change) {
-        refuseContradictions(change);
         List<Estate> stored = new ArrayList<>();
         for (Estate estate : change.put()) {
             Estate old = estates.get(estate.id());
             stored.add(estate.withRevision(old == null ? 1 : old.revision() + 1));
         }
+        replay(new EstateChange(stored, change.remove()));
+        return stored;
+    }
+
+    /**
+     * Makes a change that another store has made already, and keeps the revisions it gave.
+     *
+     * @throws IllegalArgumentException if the change contradicts itself or the store. Nothing has
+     *                                  changed then.
+     */
+    public void replay(EstateChange change) {
+        refuseContradictions(change);
+        List<Estate> stored = List.copyOf(change.put());
         // take everything out before putting anything in, since a parcel may move between estates
         for (UUID id : change.remove()) {
             lookups.remove(estates.remove(id), null);
@@ -142,7 +154,6 @@ public final class EstateStore implements EstateView {
         for (Estate estate : stored) {
             lookups.add(estate, estates.put(estate.id(), estate));
         }
-        return stored;
     }
 
     /** Replaces everything, keeping the revisions. For loading a world. */

@@ -32,8 +32,8 @@ import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
 import mod.gottsch.neo.claimmyland.core.command.helper.PlayerMessageHelper;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.claimmyland.core.util.LangUtil;
+import mod.gottsch.neo.claimmyland.network.PreviewPacket.Preview;
 import mod.gottsch.neo.claimmyland.server.ClaimMessages;
-import mod.gottsch.neo.claimmyland.server.ClaimSync;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.claimmyland.server.service.Outcome;
 import mod.gottsch.neo.claimmyland.server.service.Refusal;
@@ -221,9 +221,16 @@ public class MarkerItem extends Item {
                 corner.link(Coords.of(first), Coords.of(second), player.getUUID(), previewId);
             }
         }
-        Parcel land = toLand(level, previewId, first, second);
-        ClaimSync.showPreview(level, player.getUUID(), previewId, mode.parcelType, land, second.getY(),
-                !Claims.service().tryLand(requestFor(player, mode, land)).isOk());
+        if (level.getBlockEntity(second) instanceof PlacementBlockEntity corner) {
+            corner.showBorder();
+        }
+    }
+
+    /** What the marker would claim between two corners. */
+    public static Preview preview(ServerPlayer player, Mode mode, UUID previewId, BlockPos first, BlockPos second,
+                                  BlockPos stone, boolean isNew) {
+        ClaimRequest request = requestFor(player, mode, toLand(player.level(), previewId, first, second));
+        return new Preview(request, null, stone, Claims.service().tryClaim(request).isServerOnly(), isNew);
     }
 
     private static InteractionResult claim(ServerLevel level, ServerPlayer player, ItemStack marker, Mode mode) {

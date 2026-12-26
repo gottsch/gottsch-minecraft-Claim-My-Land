@@ -43,6 +43,10 @@ public record Placing(EstateType type, UUID nationId, Problem problem) {
         return new Placing(null, null, Problem.of(reason));
     }
 
+    static Placing refused(Reason reason, Estate nation) {
+        return new Placing(null, null, new Problem(reason, null, null, nation.id(), ColumnSet.EMPTY));
+    }
+
     public boolean isOk() {
         return problem == null;
     }

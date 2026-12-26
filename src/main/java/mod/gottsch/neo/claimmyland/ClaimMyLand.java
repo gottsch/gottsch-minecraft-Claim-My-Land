@@ -1,27 +1,22 @@
 package mod.gottsch.neo.claimmyland;
 
 import com.google.gson.JsonElement;
-import mod.gottsch.neo.claimmyland.client.renderer.ParcelBorderRendererSetup;
 import mod.gottsch.neo.claimmyland.core.block.ModBlocks;
 import mod.gottsch.neo.claimmyland.core.block.entity.ModBlockEntities;
 import mod.gottsch.neo.claimmyland.core.config.Config;
 import mod.gottsch.neo.claimmyland.core.item.ModItems;
 import mod.gottsch.neo.claimmyland.core.loot.ModLootModifiers;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
 import mod.gottsch.neo.claimmyland.core.persistence.RollingJsonSaver;
 import mod.gottsch.neo.claimmyland.core.setup.ClientSetup;
 import mod.gottsch.neo.claimmyland.core.setup.CommonSetup;
-import mod.gottsch.neo.claimmyland.core.util.StructurePolicyFactory;
+import mod.gottsch.neo.claimmyland.network.Packets;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import net.minecraft.world.level.storage.LevelResource;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.config.ModConfigEvent;
-import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -59,20 +54,15 @@ public class ClaimMyLand {
         ModItems.register(modEventBus);
         ModBlockEntities.register(modEventBus);
         ModLootModifiers.register(modEventBus);
-        CMLNetwork.register(modEventBus);
+        Packets.register(modEventBus);
 
         // register 'ModSetup::init' to be called at mod setup time (server and client)
         modEventBus.addListener(CommonSetup::init);
         modEventBus.addListener(ClientSetup::init);
-        modEventBus.addListener(this::onConfigReload);
 
         // register NEOFORGE bus events separately
         NeoForge.EVENT_BUS.register(new ModEventHandler());
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);
-
-        if (FMLEnvironment.dist == Dist.CLIENT) {
-            modEventBus.register(ParcelBorderRendererSetup.class);
-        }
     }
 
     public void onServerStarting(ServerStartingEvent event) {
@@ -80,16 +70,6 @@ public class ClaimMyLand {
                 .getWorldPath(LevelResource.ROOT)
                 .resolve(Claims.BACKUP_FOLDER);
         ClaimMyLand.reinitBackup();
-    }
-
-    /**
-     * @author Mark Gottschling on March 26, 2026
-     */
-    public void onConfigReload(ModConfigEvent.Reloading event) {
-        if (event.getConfig().getModId().equals(MOD_ID)) {
-            StructurePolicyFactory.invalidate();
-            ClaimMyLand.reinitBackup();
-        }
     }
 
     /**

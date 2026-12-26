@@ -21,24 +21,26 @@ package mod.gottsch.neo.claimmyland.core.block.entity;
 
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest;
 import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
+import mod.gottsch.neo.claimmyland.core.claim.Holding;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
 import mod.gottsch.neo.claimmyland.core.item.Deed;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.server.ClaimSync;
+import mod.gottsch.neo.claimmyland.network.PreviewPacket.Preview;
 import mod.gottsch.neo.claimmyland.server.Claims;
+import mod.gottsch.neo.claimmyland.server.service.Outcome;
 import mod.gottsch.neo.gottschcore.spatial.Box;
 import mod.gottsch.neo.gottschcore.spatial.ICoords;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -91,14 +93,27 @@ public abstract class FoundationStoneBlockEntity extends BorderStoneBlockEntity 
     }
 
     @Override
-    protected void showPreview(ServerLevel level) {
-        UUID viewerId = getPlacingPlayerId() != null ? getPlacingPlayerId() : getOwnerId();
-        ServerPlayer viewer = viewerId == null ? null : level.getServer().getPlayerList().getPlayer(viewerId);
-        if (viewer != null && getAbsoluteBox() != null) {
-            Parcel land = getLand();
-            ClaimSync.showPreview(level, viewerId, getParcelId(), ParcelType.fromString(getParcelType()), land,
-                    getBlockPos().getY(), !Claims.service().tryLand(toRequest(viewer, land)).isOk());
+    protected Optional<Preview> getPreview(ServerPlayer viewer, boolean isNew) {
+        if (getAbsoluteBox() == null || !Claims.isOpen()) {
+            return Optional.empty();
         }
+        ClaimRequest request = toRequest(viewer, getLand());
+        Optional<Holding> reclaimed = Deed.findRelinquished(getLevel(), getBlockPos());
+        Outcome outcome = reclaimed.isPresent()
+                ? Claims.service().tryReclaim(reclaimed.get().estate().id(), request) : Claims.service().tryClaim(request);
+        return Optional.of(new Preview(request, reclaimed.map(holding -> holding.parcel().id()).orElse(null),
+                getBlockPos(), outcome.isServerOnly(), isNew));
+    }
+
+    /** The land is not claimed yet, so there is only a preview. */
+    @Override
+    public void showBorder() {
+        showPreview();
+    }
+
+    @Override
+    public void hideBorder() {
+        hidePreview();
     }
 
     // ------------------------------------------------------------------ saving

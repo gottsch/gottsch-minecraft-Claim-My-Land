@@ -79,7 +79,7 @@ public record EstateChange(List<Estate> put, Set<UUID> remove) {
     private static Estate handOver(Estate estate, UUID newOwnerId, Function<EstateType, AccessPolicy> starting) {
         return estate.withOwner(newOwnerId)
                 .withAccess(starting.apply(estate.type()).withNationAccess(estate.access().nationAccess()))
-                .withBorderViewers(Set.of())
+                .withBorderMarks(List.of())
                 .withRelinquished(false);
     }
 
@@ -97,8 +97,11 @@ public record EstateChange(List<Estate> put, Set<UUID> remove) {
             formerIds.add(from.id());
             formerIds.addAll(from.formerIds());
         }
+        // the stones keep standing, and those of the estate that goes on decide where its floor is
+        List<BorderMark> marks = new ArrayList<>(from.borderMarks());
+        marks.addAll(into.borderMarks());
         put.add(into.withParcels(parcels).withAccess(into.access().withBlocksOf(from.access()))
-                .withFormerIds(formerIds));
+                .withBorderMarks(marks).withFormerIds(formerIds));
         Collection<Estate> tenants = view.tenants(from.id());
         tenants.forEach(tenant -> put.add(tenant.withNation(into.id())));
         return new EstateChange(put, Set.of(from.id()));

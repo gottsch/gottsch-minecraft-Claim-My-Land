@@ -21,16 +21,12 @@ package mod.gottsch.neo.claimmyland.core.setup;
 
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
 import mod.gottsch.neo.claimmyland.core.config.Config;
-import mod.gottsch.neo.claimmyland.core.integration.journeymap.JourneyMapIntegration;
 import mod.gottsch.neo.claimmyland.core.item.ModItems;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 
 /**
@@ -48,13 +44,6 @@ public class CommonSetup {
     public static void init(final FMLCommonSetupEvent event) {
         Config.instance.addRollingFileAppender(ClaimMyLand.MOD_ID);
         ClaimMyLand.LOGGER.debug("file appender created");
-
-        // JourneyMap may be installed on a dedicated server for its own server-side
-        // features. JourneyMapOverlayHandler is @OnlyIn(Dist.CLIENT), so this must also
-        // gate on physical side or the server crashes loading that class (see CHANGELOG 2.9.1).
-        if (FMLEnvironment.dist == Dist.CLIENT && ModList.get().isLoaded("journeymap")) {
-            JourneyMapIntegration.init();
-        }
     }
 
     @SubscribeEvent

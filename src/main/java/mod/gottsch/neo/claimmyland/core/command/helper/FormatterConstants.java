@@ -43,7 +43,7 @@ import java.util.UUID;
  *
  * @author Mark Gottschling on 3/4/2026
  */
-class FormatterConstants {
+public class FormatterConstants {
 
     // ===== BOX-DRAWING CHARACTERS =====
 
@@ -126,7 +126,7 @@ class FormatterConstants {
 
     // ===== COLOR RESOLUTION =====
 
-    static ChatFormatting getColor(EstateType type) {
+    public static ChatFormatting getColor(EstateType type) {
         return switch (type) {
             case PERSONAL -> ChatFormatting.GREEN;
             case CITIZEN -> ChatFormatting.LIGHT_PURPLE;
@@ -137,7 +137,7 @@ class FormatterConstants {
     }
 
     /** What players call a type. */
-    static String getTypeName(EstateType type) {
+    public static String getTypeName(EstateType type) {
         return switch (type) {
             case PERSONAL -> "Player";
             case CITIZEN -> "Citizen";

@@ -137,20 +137,6 @@ class AccessPolicyTest {
     }
 
     @Test
-    void theServersStartingValuesAreRead() {
-        AccessPolicy policy = AccessPolicy.startingWith(EstateType.NATION,
-                List.of("doors=everyone", " Storage = CITIZENS ", "monsters=nobody"));
-        assertEquals(AccessPolicy.NONE.withGroup(AccessGroup.DOORS, Visitors.EVERYONE)
-                .withGroup(AccessGroup.STORAGE, Visitors.CITIZENS), policy);
-        for (String wrong : List.of("", "doors", "doors=", "=everyone", "door=everyone", "doors=friends",
-                "animals=citizens", "doors=everyone=nobody")) {
-            assertFalse(AccessPolicy.isSetting(EstateType.NATION, wrong), wrong);
-        }
-        assertFalse(AccessPolicy.isSetting(EstateType.PERSONAL, "doors=citizens"));
-        assertEquals(AccessPolicy.NONE, AccessPolicy.startingWith(EstateType.PERSONAL, List.of("doors=citizens", "?")));
-    }
-
-    @Test
     void whatANewEstateStartsWithMakesSense() {
         for (EstateType type : EstateType.values()) {
             AccessPolicy policy = AccessPolicy.startingFor(type);

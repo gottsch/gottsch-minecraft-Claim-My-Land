@@ -18,6 +18,7 @@
  */
 package mod.gottsch.neo.claimmyland.core.claim;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -32,7 +33,8 @@ import java.util.UUID;
  *
  * @param ownerId       null only for parks, which belong to the server
  * @param nationId      the nation a zone or citizen sits in, and null for every other type
- * @param borderViewers who has the border switched on
+ * @param borderMarks   the border stones on it, the last one placed at the end. Whoever placed one sees the
+ *                      border
  * @param relinquished  given up by its owner and waiting for a deed to reclaim it
  * @param revision      goes up on every change
  * @param formerIds     the nations that were joined to this one. Citizen deeds may still name them
@@ -40,7 +42,7 @@ import java.util.UUID;
  * @author Mark Gottschling on 12/21/2026
  */
 public record Estate(UUID id, EstateType type, UUID ownerId, String name, UUID nationId, AccessPolicy access,
-                     List<Parcel> parcels, Set<UUID> borderViewers, boolean relinquished, int revision,
+                     List<Parcel> parcels, List<BorderMark> borderMarks, boolean relinquished, int revision,
                      Set<UUID> formerIds) {
 
     public Estate {
@@ -65,14 +67,15 @@ public record Estate(UUID id, EstateType type, UUID ownerId, String name, UUID n
         }
         // what was said about a block that is no longer on the land must not come back later
         access = access.within(parcels);
-        borderViewers = Set.copyOf(borderViewers);
+        // a parcel that leaves takes its stones along
+        borderMarks = borderMarks.stream().filter(mark -> ids.contains(mark.parcelId())).toList();
         formerIds = Set.copyOf(formerIds);
     }
 
     /** A new estate that nobody has edited yet. */
     public static Estate create(UUID id, EstateType type, UUID ownerId, String name, UUID nationId,
                                 AccessPolicy access, List<Parcel> parcels) {
-        return new Estate(id, type, ownerId, name, nationId, access, parcels, Set.of(), false, 0, Set.of());
+        return new Estate(id, type, ownerId, name, nationId, access, parcels, List.of(), false, 0, Set.of());
     }
 
     /** In columns. Land where two parcels of the estate overlap counts once. */
@@ -101,47 +104,77 @@ public record Estate(UUID id, EstateType type, UUID ownerId, String name, UUID n
     }
 
     public Estate withName(String newName) {
-        return new Estate(id, type, ownerId, newName, nationId, access, parcels, borderViewers, relinquished,
+        return new Estate(id, type, ownerId, newName, nationId, access, parcels, borderMarks, relinquished,
                 revision, formerIds);
     }
 
     public Estate withOwner(UUID newOwnerId) {
-        return new Estate(id, type, newOwnerId, name, nationId, access, parcels, borderViewers, relinquished,
+        return new Estate(id, type, newOwnerId, name, nationId, access, parcels, borderMarks, relinquished,
                 revision, formerIds);
     }
 
     public Estate withNation(UUID newNationId) {
-        return new Estate(id, type, ownerId, name, newNationId, access, parcels, borderViewers, relinquished,
+        return new Estate(id, type, ownerId, name, newNationId, access, parcels, borderMarks, relinquished,
                 revision, formerIds);
     }
 
     public Estate withAccess(AccessPolicy newAccess) {
-        return new Estate(id, type, ownerId, name, nationId, newAccess, parcels, borderViewers, relinquished,
+        return new Estate(id, type, ownerId, name, nationId, newAccess, parcels, borderMarks, relinquished,
                 revision, formerIds);
     }
 
     public Estate withParcels(List<Parcel> newParcels) {
-        return new Estate(id, type, ownerId, name, nationId, access, newParcels, borderViewers, relinquished,
+        return new Estate(id, type, ownerId, name, nationId, access, newParcels, borderMarks, relinquished,
                 revision, formerIds);
     }
 
-    public Estate withBorderViewers(Collection<UUID> newViewers) {
-        return new Estate(id, type, ownerId, name, nationId, access, parcels, Set.copyOf(newViewers), relinquished,
+    public Estate withBorderMarks(List<BorderMark> newMarks) {
+        return new Estate(id, type, ownerId, name, nationId, access, parcels, newMarks, relinquished,
                 revision, formerIds);
+    }
+
+    /**
+     * Only one stone per viewer counts on each parcel.
+     *
+     * @param isNewest whether it was placed just now, which decides the height of the floor
+     */
+    public Estate withBorderMark(BorderMark mark, boolean isNewest) {
+        List<BorderMark> marks = new ArrayList<>(borderMarks);
+        int known = 0;
+        while (known < marks.size() && !marks.get(known).isSamePlaceAs(mark)) {
+            known++;
+        }
+        boolean isKnown = known < marks.size();
+        if (isKnown) {
+            marks.remove(known);
+        }
+        marks.add(isNewest ? marks.size() : isKnown ? known : 0, mark);
+        return withBorderMarks(marks);
+    }
+
+    public Estate withoutBorderMark(UUID viewerId, UUID parcelId) {
+        BorderMark gone = new BorderMark(viewerId, parcelId, 0);
+        return withBorderMarks(borderMarks.stream().filter(mark -> !mark.isSamePlaceAs(gone)).toList());
+    }
+
+    /** The stones whose border a player sees: their own, or on their own estate those of others too. */
+    public List<BorderMark> borderMarksFor(UUID playerId) {
+        List<BorderMark> own = borderMarks.stream().filter(mark -> mark.viewerId().equals(playerId)).toList();
+        return own.isEmpty() && playerId.equals(ownerId) ? borderMarks : own;
     }
 
     public Estate withRelinquished(boolean newRelinquished) {
-        return new Estate(id, type, ownerId, name, nationId, access, parcels, borderViewers, newRelinquished,
+        return new Estate(id, type, ownerId, name, nationId, access, parcels, borderMarks, newRelinquished,
                 revision, formerIds);
     }
 
     public Estate withRevision(int newRevision) {
-        return new Estate(id, type, ownerId, name, nationId, access, parcels, borderViewers, relinquished,
+        return new Estate(id, type, ownerId, name, nationId, access, parcels, borderMarks, relinquished,
                 newRevision, formerIds);
     }
 
     public Estate withFormerIds(Collection<UUID> newFormerIds) {
-        return new Estate(id, type, ownerId, name, nationId, access, parcels, borderViewers, relinquished, revision,
+        return new Estate(id, type, ownerId, name, nationId, access, parcels, borderMarks, relinquished, revision,
                 Set.copyOf(newFormerIds));
     }
 

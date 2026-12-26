@@ -20,19 +20,21 @@ package mod.gottsch.neo.claimmyland.server;
 
 import mod.gottsch.neo.claimmyland.core.block.entity.BorderStoneBlockEntity;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
-import mod.gottsch.neo.claimmyland.core.claim.Holding;
+import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
-import mod.gottsch.neo.claimmyland.core.network.CacheSyncPacket;
-import mod.gottsch.neo.claimmyland.core.network.RemoveParcelPacket;
-import mod.gottsch.neo.claimmyland.core.network.ServerConfigSyncPacket;
-import mod.gottsch.neo.claimmyland.core.network.SyncAllParcelsPacket;
-import mod.gottsch.neo.claimmyland.core.network.SyncParcelPacket;
-import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
-import mod.gottsch.neo.claimmyland.core.registry.ActiveBorderStoneRegistry;
+import mod.gottsch.neo.claimmyland.core.config.Config;
+import mod.gottsch.neo.claimmyland.network.CelebrationPacket;
+import mod.gottsch.neo.claimmyland.network.ClaimSettingsPacket;
+import mod.gottsch.neo.claimmyland.network.EstateInfo;
+import mod.gottsch.neo.claimmyland.network.EstateSnapshotPacket;
+import mod.gottsch.neo.claimmyland.network.EstateUpdatePacket;
+import mod.gottsch.neo.claimmyland.network.PreviewPacket;
+import mod.gottsch.neo.claimmyland.network.PreviewPacket.Preview;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
@@ -40,166 +42,179 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Tells clients about the claims, with the packets that 2.x had. A client gets a box for every parcel,
- * whatever its real shape is. M3 replaces this together with the client's side of it.
+ * Tells clients what they need to draw borders, the HUD and the map with, and to judge a claim before it is
+ * made. Every client knows all estates in its dimension, all of its player's estates anywhere, and the
+ * nations that those belong to. Loaded chunks have nothing to do with it.
  *
  * @author Mark Gottschling on 12/22/2026
  */
 public final class ClaimSync {
 
-    /** Where each player was standing when they were last told. */
-    private static final Map<UUID, Holding> STANDING = new HashMap<>();
+    /** Far below the limit of a packet, whatever the parcels look like. */
+    private static final int PARCELS_PER_PACKET = 256;
+    /** In ticks. How often the settings are compared, which only costs something when one has changed. */
+    private static final int SETTINGS_INTERVAL = 20;
+    /** In ticks. A client that asks for everything more often than this is not answered. */
+    private static final int REQUEST_INTERVAL = 100;
+
+    /**
+     * What a client was told last.
+     *
+     * @author Mark Gottschling on 12/23/2026
+     */
+    private static final class Known {
+        private final String dimension;
+        private final Map<UUID, Integer> revisions = new HashMap<>();
+        private ClaimSettingsPacket settings;
+        private long sentAt;
+
+        private Known(String dimension) {
+            this.dimension = dimension;
+        }
+    }
+
+    private static final Map<UUID, Known> KNOWN = new HashMap<>();
 
     private ClaimSync() {
     }
 
     static void clear() {
-        STANDING.clear();
-        ActiveBorderStoneRegistry.clear();
+        KNOWN.clear();
     }
 
-    // ------------------------------------------------------------------ where a player stands
-
-    /** Drives the HUD, and what the client itself refuses. Cheap enough for every tick. */
+    /** Sends everything to a player who has joined or is in another dimension than before. */
     public static void tick(ServerPlayer player) {
-        Holding now = Protection.at(player.level(), player.blockPosition()).orElse(null);
-        // estates are never edited in place, so a changed one is another object
-        if (!Objects.equals(now, STANDING.get(player.getUUID()))) {
-            STANDING.put(player.getUUID(), now);
-            PacketDistributor.sendToPlayer(player, now == null ? CacheSyncPacket.wilderness()
-                    : CacheSyncPacket.of(now, Claims.nationName(now), Claims.playerName(now.estate().ownerId())));
+        Known known = KNOWN.get(player.getUUID());
+        if (known == null || !known.dimension.equals(Claims.dimension(player.level()))) {
+            sendAll(player);
+        } else if (player.tickCount % SETTINGS_INTERVAL == 0) {
+            sendSettings(player, known);
         }
     }
 
-    /** The next tick tells the player again. */
     public static void forget(ServerPlayer player) {
-        STANDING.remove(player.getUUID());
+        KNOWN.remove(player.getUUID());
     }
 
-    // ------------------------------------------------------------------ parcels
+    // ------------------------------------------------------------------ settings
+
+    private static void sendSettings(ServerPlayer player, Known known) {
+        ClaimSettingsPacket settings = new ClaimSettingsPacket(Claims.settings(),
+                new HashSet<>(Config.SERVER.dimensions.excludedDimensions.get()),
+                Config.SERVER.general.enableParcelEntryTitle.get(),
+                Claims.isOperator(player) || !Protection.Action.BREAK.isProtectedAgainst());
+        if (!settings.equals(known.settings)) {
+            known.settings = settings;
+            PacketDistributor.sendToPlayer(player, settings);
+        }
+    }
+
+    // ------------------------------------------------------------------ estates
+
+    public static void sendAll(ServerPlayer player) {
+        Known known = new Known(Claims.dimension(player.level()));
+        known.sentAt = player.server.getTickCount();
+        KNOWN.put(player.getUUID(), known);
+        sendSettings(player, known);
+
+        List<List<EstateInfo>> parts = new ArrayList<>(List.of(new ArrayList<>()));
+        int parcels = 0;
+        for (Estate estate : Claims.store().all()) {
+            if (!isInView(player, known, estate)) {
+                continue;
+            }
+            if (parcels > 0 && parcels + estate.parcels().size() > PARCELS_PER_PACKET) {
+                parts.add(new ArrayList<>());
+                parcels = 0;
+            }
+            parcels += estate.parcels().size();
+            parts.get(parts.size() - 1).add(info(player, estate));
+            known.revisions.put(estate.id(), estate.revision());
+        }
+        for (int i = 0; i < parts.size(); i++) {
+            PacketDistributor.sendToPlayer(player,
+                    new EstateSnapshotPacket(i == 0, i == parts.size() - 1, List.copyOf(parts.get(i))));
+        }
+    }
+
+    /** A client has noticed that something does not fit. */
+    public static void snapshotRequested(ServerPlayer player) {
+        Known known = KNOWN.get(player.getUUID());
+        if (known != null && player.server.getTickCount() - known.sentAt >= REQUEST_INTERVAL) {
+            sendAll(player);
+        }
+    }
 
     static void changed(MinecraftServer server, Map<UUID, Estate> before, Map<UUID, Estate> after) {
-        List<Holding> now = new ArrayList<>();
-        Set<UUID> kept = new HashSet<>();
-        for (Estate estate : after.values()) {
-            for (Parcel parcel : estate.parcels()) {
-                now.add(new Holding(estate, parcel));
-                kept.add(parcel.id());
-            }
-            Estate old = before.get(estate.id());
-            if (old != null && !old.name().equals(estate.name())) {
-                // zones and citizens show the name of their nation
-                Claims.store().tenants(estate.id()).forEach(tenant ->
-                        tenant.parcels().forEach(parcel -> now.add(new Holding(tenant, parcel))));
-            }
+        Set<UUID> changed = new HashSet<>(before.keySet());
+        changed.addAll(after.keySet());
+        // a player who gets a zone or citizen, or loses one, may need its nation or no longer need it
+        for (Map<UUID, Estate> estates : List.of(before, after)) {
+            estates.values().stream().filter(estate -> estate.nationId() != null)
+                    .forEach(estate -> changed.add(estate.nationId()));
         }
-        List<UUID> gone = before.values().stream().flatMap(estate -> estate.parcels().stream())
-                .map(Parcel::id).filter(id -> !kept.contains(id)).toList();
-        Map<UUID, BorderStoneBlockEntity> stones = activeStones();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            gone.forEach(id -> PacketDistributor.sendToPlayer(player, new RemoveParcelPacket(id)));
-            now.forEach(holding -> PacketDistributor.sendToPlayer(player, packet(player, holding, stones)));
-        }
-    }
-
-    /** Everything, for a player who joins or changes dimension. */
-    public static void sendAll(ServerPlayer player) {
-        PacketDistributor.sendToPlayer(player, ServerConfigSyncPacket.fromServerConfig());
-        Map<UUID, BorderStoneBlockEntity> stones = activeStones();
-        List<SyncParcelPacket> packets = Claims.store().all().stream()
-                .flatMap(estate -> estate.parcels().stream().map(parcel -> new Holding(estate, parcel)))
-                .map(holding -> packet(player, holding, stones)).toList();
-        PacketDistributor.sendToPlayer(player, new SyncAllParcelsPacket(packets));
-    }
-
-    private static SyncParcelPacket packet(ServerPlayer player, Holding holding,
-                                           Map<UUID, BorderStoneBlockEntity> stones) {
-        BorderStoneBlockEntity stone = stones.get(holding.parcel().id());
-        UUID placerId = stone == null ? null : stone.getPlacingPlayerId();
-        boolean isVisible = stone != null
-                && (player.getUUID().equals(holding.estate().ownerId()) || player.getUUID().equals(placerId));
-        return packet(holding, isVisible ? stone : null, placerId);
-    }
-
-    /** @param stone the one that shows the border, or null if none does */
-    private static SyncParcelPacket packet(Holding holding, BorderStoneBlockEntity stone, UUID placerId) {
-        return SyncParcelPacket.of(holding, Claims.nationName(holding),
-                Claims.playerName(holding.estate().ownerId()), stone != null,
-                stone == null ? 0 : stone.getBlockPos().getY(), stone == null ? null : placerId);
-    }
-
-    // ------------------------------------------------------------------ borders
-
-    private static Map<UUID, BorderStoneBlockEntity> activeStones() {
-        Map<UUID, BorderStoneBlockEntity> stones = new HashMap<>();
-        for (BorderStoneBlockEntity stone : List.copyOf(ActiveBorderStoneRegistry.getAll())) {
-            if (stone.isRemoved() || stone.getLevel() == null || stone.getParcelId() == null) {
-                ActiveBorderStoneRegistry.remove(stone);
-            } else {
-                stones.put(stone.getParcelId(), stone);
-            }
-        }
-        return stones;
-    }
-
-    /** Shows the border of a parcel to everyone near the stone. */
-    public static void showBorder(ServerLevel level, BorderStoneBlockEntity stone, Holding holding) {
-        ActiveBorderStoneRegistry.add(stone);
-        SyncParcelPacket packet = packet(holding, stone, stone.getPlacingPlayerId());
-        PacketDistributor.sendToPlayersTrackingChunk(level, new ChunkPos(stone.getBlockPos()), packet);
-    }
-
-    /** Shows the border again when its chunk has loaded, but only to the owner and to who placed the stone. */
-    public static void restoreBorder(ServerLevel level, BorderStoneBlockEntity stone, Holding holding) {
-        ActiveBorderStoneRegistry.add(stone);
-        SyncParcelPacket packet = packet(holding, stone, stone.getPlacingPlayerId());
-        sendTo(level, holding.estate().ownerId(), packet);
-        if (!Objects.equals(stone.getPlacingPlayerId(), holding.estate().ownerId())) {
-            sendTo(level, stone.getPlacingPlayerId(), packet);
-        }
-    }
-
-    /** Sends the border of every stone in a chunk to a player who comes near it. */
-    public static void chunkWatched(ServerPlayer player, ChunkPos chunk) {
-        for (BorderStoneBlockEntity stone : List.copyOf(ActiveBorderStoneRegistry.getInChunk(chunk))) {
-            if (stone.getLevel() == player.level() && stone.getParcelId() != null) {
-                Claims.store().parcel(stone.getParcelId()).ifPresent(holding ->
-                        PacketDistributor.sendToPlayer(player, packet(holding, stone, stone.getPlacingPlayerId())));
+            Known known = KNOWN.get(player.getUUID());
+            if (known != null) {
+                sendChanges(player, known, changed);
             }
         }
     }
 
-    /** The stone is gone, so its parcel's border or preview goes too. */
-    public static void hideBorder(ServerLevel level, BorderStoneBlockEntity stone) {
-        ActiveBorderStoneRegistry.remove(stone);
-        if (stone.getParcelId() == null || !Claims.isOpen()) {
-            return;
+    private static void sendChanges(ServerPlayer player, Known known, Set<UUID> changed) {
+        List<EstateInfo> put = new ArrayList<>();
+        List<UUID> remove = new ArrayList<>();
+        for (UUID id : changed) {
+            Estate estate = Claims.store().get(id).orElse(null);
+            Integer revision = known.revisions.get(id);
+            if (estate != null && isInView(player, known, estate)) {
+                if (revision == null || revision != estate.revision()) {
+                    put.add(info(player, estate));
+                    known.revisions.put(id, estate.revision());
+                }
+            } else if (revision != null) {
+                remove.add(id);
+                known.revisions.remove(id);
+            }
         }
-        Optional<Holding> holding = Claims.store().parcel(stone.getParcelId());
-        if (holding.isEmpty()) {
-            PacketDistributor.sendToPlayersInDimension(level, new RemoveParcelPacket(stone.getParcelId()));
-        } else if (!activeStones().containsKey(stone.getParcelId())) {
-            PacketDistributor.sendToPlayersInDimension(level, packet(holding.get(), null, null));
+        if (!put.isEmpty() || !remove.isEmpty()) {
+            PacketDistributor.sendToPlayer(player, new EstateUpdatePacket(List.copyOf(put), List.copyOf(remove)));
         }
     }
 
-    /** Shows land that is not claimed yet to the player who is about to claim it. */
-    public static void showPreview(ServerLevel level, UUID playerId, UUID previewId, ParcelType type, Parcel land,
-                                   int stoneY, boolean isConflict) {
-        sendTo(level, playerId, SyncParcelPacket.forPreview(previewId, playerId, Claims.playerName(playerId), type,
-                land, stoneY, isConflict));
+    private static boolean isInView(ServerPlayer player, Known known, Estate estate) {
+        return estate.parcels().stream().anyMatch(parcel -> parcel.dimension().equals(known.dimension))
+                || player.getUUID().equals(estate.ownerId())
+                || estate.type() == EstateType.NATION && Claims.store().tenants(estate.id()).stream()
+                        .anyMatch(tenant -> player.getUUID().equals(tenant.ownerId()));
     }
 
-    private static void sendTo(ServerLevel level, UUID playerId, SyncParcelPacket packet) {
-        ServerPlayer player = playerId == null ? null : level.getServer().getPlayerList().getPlayer(playerId);
-        if (player != null) {
-            PacketDistributor.sendToPlayer(player, packet);
+    private static EstateInfo info(ServerPlayer player, Estate estate) {
+        return EstateInfo.of(estate, player.getUUID(), Claims.playerName(estate.ownerId()),
+                Protection.mayBuild(estate, player.getUUID()));
+    }
+
+    // ------------------------------------------------------------------ claiming
+
+    /** Shows land to the player who is about to claim it. Null takes the preview away again. */
+    public static void showPreview(ServerPlayer player, UUID previewId, Preview preview) {
+        PacketDistributor.sendToPlayer(player, new PreviewPacket(previewId, preview));
+    }
+
+    /** Shows a player what their stones in a chunk would claim, now that the client has the chunk. */
+    public static void chunkWatched(ServerPlayer player, LevelChunk chunk) {
+        for (BlockEntity blockEntity : List.copyOf(chunk.getBlockEntities().values())) {
+            if (blockEntity instanceof BorderStoneBlockEntity stone && player.getUUID().equals(stone.getViewerId())) {
+                stone.showPreviewTo(player, false);
+            }
         }
+    }
+
+    public static void celebrate(ServerPlayer player, Parcel parcel, BlockPos stone) {
+        PacketDistributor.sendToPlayer(player, new CelebrationPacket(parcel, stone));
     }
 }

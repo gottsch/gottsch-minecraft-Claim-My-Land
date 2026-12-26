@@ -18,15 +18,21 @@
  */
 package mod.gottsch.neo.claimmyland.core.block.entity;
 
+import mod.gottsch.neo.claimmyland.core.block.PlacementBlock;
+import mod.gottsch.neo.claimmyland.core.item.MarkerItem;
+import mod.gottsch.neo.claimmyland.network.PreviewPacket.Preview;
+import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.gottschcore.spatial.Coords;
 import mod.gottsch.neo.gottschcore.spatial.ICoords;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -58,6 +64,25 @@ public abstract class PlacementBlockEntity extends BorderStoneBlockEntity {
     /** The corners that are linked, or an empty list while there is only one. */
     public List<BlockPos> getCorners() {
         return coords1 == null || coords2 == null ? List.of() : List.of(coords1.toPos(), coords2.toPos());
+    }
+
+    @Override
+    protected Optional<Preview> getPreview(ServerPlayer viewer, boolean isNew) {
+        List<BlockPos> corners = getCorners();
+        return corners.isEmpty() || !Claims.isOpen() || !(getBlockState().getBlock() instanceof PlacementBlock block)
+                ? Optional.empty() : Optional.of(MarkerItem.preview(viewer, block.getMode(), getParcelId(),
+                        corners.get(0), corners.get(1), getBlockPos(), isNew));
+    }
+
+    /** The land is not claimed yet, so there is only a preview. */
+    @Override
+    public void showBorder() {
+        showPreview();
+    }
+
+    @Override
+    public void hideBorder() {
+        hidePreview();
     }
 
     @Override

@@ -80,7 +80,7 @@ public final class ClaimRules {
 
     private Placing placeDeedIn(EstateView view, Estate nation, ClaimRequest request) {
         if (!accepts(nation, request.tool(), request.deedNationId())) {
-            return Placing.refused(Reason.NATION_CLOSED);
+            return Placing.refused(Reason.NATION_CLOSED, nation);
         }
         if (zonesAt(view, nation.id(), request.parcel()).isEmpty()) {
             return Placing.refused(Reason.OUTSIDE_ZONE);
@@ -93,7 +93,7 @@ public final class ClaimRules {
             return Placing.refused(Reason.NOT_IN_NATION);
         }
         if (!request.operator() && !request.playerId().equals(nation.get().ownerId())) {
-            return Placing.refused(Reason.NOT_NATION_OWNER);
+            return Placing.refused(Reason.NOT_NATION_OWNER, nation.get());
         }
         return Placing.in(nation.get(), type);
     }
@@ -101,6 +101,26 @@ public final class ClaimRules {
     private static boolean accepts(Estate nation, ClaimRequest.Tool deed, UUID deedNationId) {
         return nation.access().nationAccess() == NationAccess.OPEN
                 || deed == ClaimRequest.Tool.CITIZEN_DEED && nation.isKnownAs(deedNationId);
+    }
+
+    /** The estate that a claim would make, which has no name yet. */
+    public static Estate draft(EstateView view, ClaimRequest request, Placing placing, AccessPolicy access) {
+        boolean isMarker = request.tool() == ClaimRequest.Tool.ZONE_MARKER
+                || request.tool() == ClaimRequest.Tool.CITIZEN_MARKER;
+        UUID ownerId = placing.type() == EstateType.PARK ? null
+                : isMarker ? view.get(placing.nationId()).map(Estate::ownerId).orElseThrow() : request.playerId();
+        return Estate.create(UUID.randomUUID(), placing.type(), ownerId, "", placing.nationId(), access,
+                List.of(request.parcel()));
+    }
+
+    /**
+     * What is wrong with a claim, as far as the land goes. A client asks this for its preview. The server
+     * has a few reasons of its own to refuse a claim, such as a structure.
+     */
+    public Verdict preview(EstateView view, ClaimRequest request) {
+        Placing placing = place(view, request);
+        return placing.isOk() ? check(view, EstateChange.put(draft(view, request, placing, AccessPolicy.NONE)))
+                : new Verdict(List.of(placing.problem()));
     }
 
     /**

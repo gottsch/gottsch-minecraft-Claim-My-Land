@@ -30,6 +30,7 @@ import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.BlockException;
 import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
+import mod.gottsch.neo.claimmyland.core.claim.BorderMark;
 import mod.gottsch.neo.claimmyland.core.claim.CircleFootprint;
 import mod.gottsch.neo.claimmyland.core.claim.DeedBudget;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
@@ -91,7 +92,7 @@ public final class EstateCodecs {
             Codec.INT.optionalFieldOf("length", 0).forGetter(DeedBudget::length)
     ).apply(it, DeedBudget::new));
 
-    private static final Codec<Parcel> PARCEL = RecordCodecBuilder.create(it -> it.group(
+    public static final Codec<Parcel> PARCEL = RecordCodecBuilder.create(it -> it.group(
             ID.fieldOf("id").forGetter(Parcel::id),
             Codec.STRING.optionalFieldOf("name").forGetter(parcel -> Optional.ofNullable(parcel.name())),
             Codec.STRING.fieldOf("dimension").forGetter(Parcel::dimension),
@@ -134,6 +135,12 @@ public final class EstateCodecs {
                     .forGetter(AccessPolicy::nationAccess)
     ).apply(it, AccessPolicy::new));
 
+    private static final Codec<BorderMark> BORDER_MARK = RecordCodecBuilder.create(it -> it.group(
+            ID.fieldOf("viewer").forGetter(BorderMark::viewerId),
+            ID.fieldOf("parcel").forGetter(BorderMark::parcelId),
+            Codec.INT.fieldOf("y").forGetter(BorderMark::y)
+    ).apply(it, BorderMark::new));
+
     /** The records refuse values that make no sense. Here that becomes an error for the one estate. */
     public static final Codec<Estate> ESTATE = safely(RecordCodecBuilder.create(it -> it.group(
             ID.fieldOf("id").forGetter(Estate::id),
@@ -143,13 +150,13 @@ public final class EstateCodecs {
             ID.optionalFieldOf("nation").forGetter(estate -> Optional.ofNullable(estate.nationId())),
             ACCESS.optionalFieldOf("access", AccessPolicy.NONE).forGetter(Estate::access),
             PARCEL.listOf().fieldOf("parcels").forGetter(Estate::parcels),
-            IDS.optionalFieldOf("borderViewers", Set.of()).forGetter(Estate::borderViewers),
+            BORDER_MARK.listOf().optionalFieldOf("borderMarks", List.of()).forGetter(Estate::borderMarks),
             Codec.BOOL.optionalFieldOf("relinquished", false).forGetter(Estate::relinquished),
             Codec.INT.optionalFieldOf("revision", 1).forGetter(Estate::revision),
             IDS.optionalFieldOf("formerIds", Set.of()).forGetter(Estate::formerIds)
-    ).apply(it, (id, type, owner, name, nation, access, parcels, viewers, relinquished, revision,
+    ).apply(it, (id, type, owner, name, nation, access, parcels, marks, relinquished, revision,
                  formerIds) ->
-            new Estate(id, type, owner.orElse(null), name, nation.orElse(null), access, parcels, viewers,
+            new Estate(id, type, owner.orElse(null), name, nation.orElse(null), access, parcels, marks,
                     relinquished, revision, formerIds))));
 
     private EstateCodecs() {

@@ -22,7 +22,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -90,35 +89,6 @@ public record AccessPolicy(Set<UUID> players, Set<UUID> blacklist, Map<AccessGro
                 .withGroup(AccessGroup.VILLAGERS, Visitors.EVERYONE);
         return type != EstateType.PARK ? policy : policy.withGroup(AccessGroup.DOORS, Visitors.EVERYONE)
                 .withGroup(AccessGroup.BUTTONS, Visitors.EVERYONE).withGroup(AccessGroup.SEATS, Visitors.EVERYONE);
-    }
-
-    /** Reads switches such as "doors=everyone". Leaves out what makes no sense. */
-    public static AccessPolicy startingWith(EstateType type, Collection<? extends String> settings) {
-        AccessPolicy policy = NONE;
-        for (String setting : settings) {
-            if (isSetting(type, setting)) {
-                String[] parts = setting.split("=");
-                policy = policy.withGroup(find(AccessGroup.class, parts[0]).orElseThrow(),
-                        find(Visitors.class, parts[1]).orElseThrow());
-            }
-        }
-        return policy;
-    }
-
-    public static boolean isSetting(EstateType type, String setting) {
-        String[] parts = setting.split("=");
-        Optional<AccessGroup> group = parts.length == 2 ? find(AccessGroup.class, parts[0]) : Optional.empty();
-        Optional<Visitors> visitors = parts.length == 2 ? find(Visitors.class, parts[1]) : Optional.empty();
-        return group.isPresent() && visitors.isPresent()
-                && NONE.withGroup(group.get(), visitors.get()).isFitFor(type);
-    }
-
-    private static <E extends Enum<E>> Optional<E> find(Class<E> type, String name) {
-        try {
-            return Optional.of(Enum.valueOf(type, name.strip().toUpperCase(Locale.ROOT)));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
     }
 
     // ------------------------------------------------------------------ looking things up

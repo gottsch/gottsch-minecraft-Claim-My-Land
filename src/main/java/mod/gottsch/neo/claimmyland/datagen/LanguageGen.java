@@ -33,6 +33,8 @@ import net.neoforged.neoforge.common.data.LanguageProvider;
  */
 public class LanguageGen extends LanguageProvider {
 
+    private static final String SETTINGS = ClaimMyLand.MOD_ID + ".configuration.";
+
     public LanguageGen(PackOutput gen, String locale) {
         super(gen, ClaimMyLand.MOD_ID, locale);
     }
@@ -394,5 +396,186 @@ public class LanguageGen extends LanguageProvider {
         // parcel
 //        add(LangUtil.tooltip("parcel.howto.remove"), "Place cornerstone block inside parcel boundaries.\\nUse cornerstone block to open GUI.\nClick Remove button.");
 
+        addSettings();
+    }
+
+    /** What the settings screen shows. ConfigTest checks that no setting is left out. */
+    private void addSettings() {
+        add(SETTINGS + "title", "Claim My Land Settings");
+        addScreen("client", "Borders, HUD and map");
+        addScreen("server", "Rules for claiming land");
+        addScreen("common", "Logging");
+
+        // client
+        addSetting("GUI", "Titles and HUD",
+                "What you see on the screen when you are on claimed land.");
+        addSetting("enableParcelEntryTitle", "Title on entering land",
+                "Shows the name of an estate in large letters when you walk onto its land. A server can switch this off for everyone.");
+        addSetting("parcelEntryCooldownSeconds", "Title cooldown (seconds)",
+                "How long it takes until the title of the same land is shown again.");
+        addSetting("parcelEntryFadeInTicks", "Title fade-in (ticks)",
+                "How long the title takes to appear. 20 ticks are one second.");
+        addSetting("parcelEntryStayTicks", "Title duration (ticks)",
+                "How long the title stays on the screen. 20 ticks are one second.");
+        addSetting("parcelEntryFadeOutTicks", "Title fade-out (ticks)",
+                "How long the title takes to disappear. 20 ticks are one second.");
+        addSetting("showParcelHud", "Land info on screen",
+                "Shows the estate, the parcel and the owner of the land you are standing on, at the lower left of the screen.");
+        addSetting("rendering", "Borders and map",
+                "How the borders of land look in the world and on JourneyMap.");
+        addSetting("borderRenderRadius", "Border distance (blocks)",
+                "How far away from you borders are drawn.");
+        addSetting("showDashedLines", "Dashed lines",
+                "Borders go on as dashed lines where blocks are in the way: down the corners, and around the bottom. They show how deep the land goes.");
+        addSetting("showMapLabels", "Names on the map",
+                "Shows the names of estates on JourneyMap. The colours stay either way.");
+
+        // server: general
+        addSetting("general", "General",
+                "Limits, buffers and who is an op.");
+        addSetting("parcelsPerPlayer", "Estates per player",
+                "How many estates each player can own. An estate is one or more parcels under one name. Zones and citizens in a player's own nation do not count.");
+        addSetting("opsPermissionLevel", "Permission level of ops",
+                "Players with this permission level or higher are ops of Claim My Land. They can use /cml-ops, and no land is protected against them.");
+        addSetting("parcelBufferRadius", "Buffer around parcels",
+                "How many blocks of land around a parcel other players cannot claim.");
+        addSetting("nationParcelBufferRadius", "Buffer around nations",
+                "How many blocks of land around a nation other players cannot claim.");
+        addSetting("allowMojangNameCalls", "Look up names online",
+                "Asks Mojang's web service for players who are not online, by name or by UUID.");
+        addSetting("general.enableParcelEntryTitle", "Titles on entering land",
+                "Whether players can see a title when they walk onto claimed land. If this is off, nobody sees one, whatever their own settings are.");
+        addSetting("foundationStoneCentered", "Stone in the middle",
+                "Puts the foundation stone in the middle of a parcel. If this is off, it is in the corner.");
+        addSetting("opsList", "Extra ops",
+                "The UUIDs of players who are ops of Claim My Land without being operators of the server. With /cml-ops opslist, you can use their names instead.");
+        addSetting("nationOutposts", "Nation outposts",
+                "Whether a nation can have land that does not touch the rest of it. Outposts that exist already stay when this is turned off.");
+        addSetting("nationReserveRadius", "Room between nations",
+                "How many blocks nations of different owners must leave between them, so that both can grow. Only used if it is more than the buffer around nations.");
+        addSetting("maxParcelSide", "Longest parcel side",
+                "The widest and longest that one parcel can be, in blocks, whatever its deed allows.");
+        addSetting("maxParcelsPerEstate", "Parcels per estate",
+                "How many parcels can share one name.");
+        addSetting("maxNationArea", "Land per nation",
+                "The most land one nation can have, in blocks of ground (length x width) of all its parcels together. 0 means there is no limit.");
+        addSetting("maxAreaPerPlayer", "Land per player",
+                "The most land one player can claim, in blocks of ground (length x width) of all estates together. 0 means there is no limit.");
+        addSetting("enableDeedLoot", "Deeds as loot",
+                "Whether deeds can be found in chests and other loot.");
+        addSetting("foundationStoneLifeSpan", "Stone duration (ticks)",
+                "How long a foundation stone stays if the land is not claimed. 1200 ticks are one minute.");
+
+        // server: protection
+        addSetting("protection", "Protected against",
+                "What claimed land is protected against. If one of these is OFF, it can happen on all claimed land.");
+        addSetting("enableBlockBreakProtection", "Breaking blocks",
+                "Protects blocks from being broken by others.");
+        addSetting("enableBlockPlacementProtection", "Placing blocks",
+                "Keeps others from placing blocks.");
+        addSetting("enableMultiBlockPlacementProtection", "Placing larger blocks",
+                "Keeps others from placing what takes up more than one block, such as doors and beds.");
+        addSetting("enableBlockToolInteractProtection", "Using tools on blocks",
+                "Keeps others from stripping logs, making paths and tilling soil.");
+        addSetting("enableRightClickBlockProtection", "Using blocks",
+                "Keeps others from using doors, chests and other blocks, unless the owner lets visitors use them.");
+        addSetting("enableRightClickItemProtection", "Using items",
+                "Keeps others from using items on the land, unless the owner lets visitors use them.");
+        addSetting("enableLivingDestroyBlockProtection", "Mobs breaking blocks",
+                "Protects blocks from being broken by mobs.");
+        addSetting("enablePistonMovementProtection", "Pistons",
+                "Keeps pistons outside from moving blocks into or out of the land.");
+        addSetting("enableExplosionProtection", "Explosions",
+                "Protects blocks from explosions.");
+        addSetting("preventFireSpread", "Fire",
+                "Keeps fire from spreading and from burning blocks. Owners can turn this off for each estate.");
+        addSetting("enableFarmlandTrampleEvent", "Trampling farmland",
+                "Protects farmland from being trampled by players and mobs.");
+        addSetting("enableChorusFruitTeleport", "Chorus fruit",
+                "Keeps others from teleporting onto the land with chorus fruit.");
+        addSetting("enableEnderpearlTeleport", "Ender pearls",
+                "Keeps others from teleporting onto the land with ender pearls. Nations stay open to travellers, unless their owner says otherwise.");
+
+        // server: what visitors may use. The groups are the same for every type of estate
+        addSetting("visitorAccess", "Visitor access",
+                "What visitors may use on newly claimed land. Estates that exist already stay as they are, and owners can change it for each estate.");
+        addSetting("personal", "Personal estates",
+                "What visitors may use on a new Personal estate.");
+        addSetting("nation", "Nations",
+                "What visitors may use in a new nation. Citizens are those who own a citizen parcel in it.");
+        addSetting("zone", "Zones",
+                "What visitors may use in a zone that has a new owner. A new zone starts with the settings of its nation.");
+        addSetting("citizen", "Citizens",
+                "What visitors may use on land in a nation that is claimed with a deed. What the owner of the nation marks out for a citizen starts with the settings of the nation.");
+        addSetting("park", "Parks",
+                "What visitors may use in a new park.");
+        addSetting("doors", "Doors and gates",
+                "Who may use doors, trapdoors and gates.");
+        addSetting("buttons", "Buttons and levers",
+                "Who may use buttons and levers.");
+        addSetting("storage", "Chests and storage",
+                "Who may open chests and everything else that has an inventory.");
+        addSetting("crafting", "Crafting stations",
+                "Who may use crafting tables, furnaces and the like.");
+        addSetting("seats", "Beds and seats",
+                "Who may use beds and seats.");
+        addSetting("other", "Everything else",
+                "Who may use blocks that are in none of the other groups.");
+        addSetting("vehicles", "Boats and minecarts",
+                "Who may place boats and minecarts.");
+        addSetting("animals", "Animals",
+                "EVERYONE lets animals spawn on the land. NOBODY keeps them from spawning.");
+        addSetting("villagers", "Villagers and golems",
+                "EVERYONE lets villagers and golems spawn on the land. NOBODY keeps them from spawning.");
+        addSetting("monsters", "Monsters",
+                "EVERYONE lets monsters spawn on the land. NOBODY keeps them from spawning.");
+
+        // server: the rest
+        addSetting("backup", "Backups",
+                "Copies of all claims, which /cml-ops backup can bring back.");
+        addSetting("backup.enabled", "Make backups",
+                "Whether backups are made. They are in the folder data/claimmyland of the world.");
+        addSetting("intervalMinutes", "Every (minutes)",
+                "How often a backup is made.");
+        addSetting("maxFiles", "Backups to keep",
+                "When there are more, the oldest ones are deleted.");
+        addSetting("structureProtection", "Structures",
+                "Which structures of the world players cannot claim.");
+        addSetting("structureProtection.enabled", "Protect structures",
+                "Whether the two lists below are used.");
+        addSetting("denyStructures", "Cannot be claimed",
+                "Land with one of these structures cannot be claimed. Use the ID of a structure, or a tag, which starts with #.");
+        addSetting("warnStructures", "Claimed with a warning",
+                "Land with one of these structures can be claimed, but the player is warned. Use the ID of a structure, or a tag, which starts with #.");
+        addSetting("dimensions", "Dimensions",
+                "Where players can claim land.");
+        addSetting("excludedDimensions", "Without claims",
+                "Nobody can claim land in these dimensions, and land there is not protected. Use the ID, such as minecraft:the_end.");
+        addSetting("celebration", "Celebration",
+                "What happens when land is claimed.");
+        addSetting("fireworksEnabled", "Fireworks",
+                "Launches fireworks in the middle of a parcel when it is claimed.");
+
+        // common
+        addSetting("logging", "Log file",
+                "The log file of Claim My Land. Changes count from the next start of the game.");
+        addSetting("level", "Level",
+                "How much is logged: trace, debug, info, warn, error or off.");
+        addSetting("size", "Largest size",
+                "How large the log file can get before a new one is started, such as 1000K.");
+        addSetting("folder", "Folder",
+                "Where the log file is, seen from the game's folder.");
+    }
+
+    /** One of the config files. */
+    private void addScreen(String type, String name) {
+        String key = SETTINGS + "section." + ClaimMyLand.MOD_ID + "." + type + ".toml";
+        add(key, name);
+        add(key + ".title", name);
+    }
+
+    private void addSetting(String key, String name, String description) {
+        add(SETTINGS + key, name);
+        add(SETTINGS + key + ".tooltip", description);
     }
 }

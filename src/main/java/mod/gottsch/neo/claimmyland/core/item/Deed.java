@@ -30,12 +30,12 @@ import mod.gottsch.neo.claimmyland.core.claim.Reason;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
 import mod.gottsch.neo.claimmyland.core.command.helper.PlayerMessageHelper;
 import mod.gottsch.neo.claimmyland.core.config.Config;
-import mod.gottsch.neo.claimmyland.core.network.CMLNetwork;
 import mod.gottsch.neo.claimmyland.core.parcel.ParcelType;
 import mod.gottsch.neo.claimmyland.core.util.CelebrationHelper;
 import mod.gottsch.neo.claimmyland.core.util.LangUtil;
 import mod.gottsch.neo.claimmyland.core.util.ModUtil;
 import mod.gottsch.neo.claimmyland.server.ClaimMessages;
+import mod.gottsch.neo.claimmyland.server.ClaimSync;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.claimmyland.server.service.Outcome;
 import mod.gottsch.neo.claimmyland.server.service.Refusal;
@@ -181,7 +181,7 @@ public abstract class Deed extends Item {
     }
 
     /** A citizen parcel that its owner has given up, and that a deed can take over. */
-    private static Optional<Holding> findRelinquished(Level level, BlockPos pos) {
+    public static Optional<Holding> findRelinquished(Level level, BlockPos pos) {
         return Claims.at(level, pos).filter(holding -> holding.estate().relinquished());
     }
 
@@ -303,7 +303,7 @@ public abstract class Deed extends Item {
             deed.shrink(1);
         }
         level.removeBlock(pos, false);
-        CMLNetwork.sendClaimCelebration(player, land, pos);
+        ClaimSync.celebrate(player, land, pos);
         CelebrationHelper.spawnFireworks(level, outcome.estate().type(), land);
         PlayerMessageHelper.sendSuccess(player, "deed.claim.success", "deed.claim.success.detail",
                 Coords.of(land.footprint().bounds().minX(), land.minY(), land.footprint().bounds().minZ()).toShortString(),

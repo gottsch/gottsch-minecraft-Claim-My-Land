@@ -19,8 +19,8 @@
  */
 package mod.gottsch.neo.claimmyland.core.item;
 
+import mod.gottsch.neo.claimmyland.client.claim.ClientClaims;
 import mod.gottsch.neo.claimmyland.core.block.BorderStone;
-import mod.gottsch.neo.claimmyland.core.registry.ClientParcelRegistry;
 import mod.gottsch.neo.claimmyland.server.Claims;
 import mod.gottsch.neo.gottschcore.block.BlockContext;
 import net.minecraft.core.BlockPos;
@@ -45,7 +45,7 @@ public class BorderStoneBlockItem extends BlockItem {
         Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         boolean isClaimed = level.isClientSide()
-                ? ClientParcelRegistry.findAt(pos.getX(), pos.getY(), pos.getZ(), Claims.dimension(level)).isPresent()
+                ? ClientClaims.get().find(Claims.dimension(level), pos.getX(), pos.getY(), pos.getZ()).isPresent()
                 : Claims.at(level, pos).isPresent();
         return isClaimed ? super.place(context) : InteractionResult.FAIL;
     }

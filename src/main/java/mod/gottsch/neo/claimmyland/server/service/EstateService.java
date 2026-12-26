@@ -19,7 +19,9 @@
 package mod.gottsch.neo.claimmyland.server.service;
 
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
+import mod.gottsch.neo.claimmyland.core.claim.BorderMark;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest;
+import mod.gottsch.neo.claimmyland.core.claim.ClaimRules;
 import mod.gottsch.neo.claimmyland.core.claim.Estate;
 import mod.gottsch.neo.claimmyland.core.claim.EstateChange;
 import mod.gottsch.neo.claimmyland.core.claim.EstateStore;
@@ -125,19 +127,16 @@ public final class EstateService {
         if (isBlacklisted(placing.nationId(), request)) {
             return Outcome.refused(Refusal.NOT_WELCOME);
         }
-        UUID ownerId = placing.type() == EstateType.PARK ? null
-                : isDeed(request.tool()) ? request.playerId() : ownerOf(placing.nationId());
-        Optional<Refusal> limit = isDeed(request.tool()) && !request.operator()
-                ? playerLimit(ownerId, parcel.footprint().area()) : Optional.empty();
-        if (limit.isPresent()) {
-            return Outcome.refused(limit.get());
-        }
         // a deed belongs to whoever uses it, and what they claim is not for the nation's friends
         AccessPolicy access = isDeed(request.tool()) ? server.startingAccess(placing.type())
                 : store.get(placing.nationId()).map(nation -> nation.access().forNewTenant(placing.type()))
                         .orElseGet(() -> server.startingAccess(placing.type()));
-        Estate estate = Estate.create(UUID.randomUUID(), placing.type(), ownerId, "", placing.nationId(),
-                access, List.of(parcel));
+        Estate estate = ClaimRules.draft(store, request, placing, access);
+        Optional<Refusal> limit = isDeed(request.tool()) && !request.operator()
+                ? playerLimit(estate.ownerId(), parcel.footprint().area()) : Optional.empty();
+        if (limit.isPresent()) {
+            return Outcome.refused(limit.get());
+        }
         Verdict verdict = server.claimRules().check(store, EstateChange.put(estate));
         return verdict.isOk() ? Outcome.done(estate) : Outcome.refused(verdict.problems());
     }
@@ -394,7 +393,8 @@ public final class EstateService {
                 return Outcome.refused(Refusal.ONLY_PARCEL);
             }
             return changeWithName(holding, Estate.create(UUID.randomUUID(), estate.type(), estate.ownerId(), "",
-                    estate.nationId(), estate.access(), List.of(holding.parcel())));
+                    estate.nationId(), estate.access(), List.of(holding.parcel()))
+                    .withBorderMarks(estate.borderMarks()));
         });
     }
 
@@ -429,7 +429,7 @@ public final class EstateService {
                     ? estate.withParcels(List.of(parcel)).withAccess(access).withRelinquished(true)
                     : Estate.create(UUID.randomUUID(), EstateType.CITIZEN, estate.ownerId(),
                             server.newEstateName(estate.ownerId()), estate.nationId(), access,
-                            List.of(parcel)).withRelinquished(true));
+                            List.of(parcel)).withBorderMarks(estate.borderMarks()).withRelinquished(true));
         }
         return change(new EstateChange(put, Set.of()), estate.id());
     }
@@ -456,14 +456,25 @@ public final class EstateService {
         });
     }
 
-    /** Shows or hides the border for one player. Anyone may look at any border. */
-    public Outcome showBorder(UUID estateId, UUID viewerId, boolean visible) {
-        return store.get(estateId).map(estate -> {
-            Set<UUID> viewers = new HashSet<>(estate.borderViewers());
-            boolean isChanged = visible ? viewers.add(viewerId) : viewers.remove(viewerId);
-            return isChanged ? change(EstateChange.put(estate.withBorderViewers(viewers)), estateId)
-                    : Outcome.done(estate);
-        }).orElseGet(() -> Outcome.refused(Refusal.NO_SUCH_ESTATE));
+    /**
+     * A border stone shows the border to whoever placed it. Anyone may look at any border.
+     *
+     * @param isNewest whether it was placed just now
+     */
+    public Outcome showBorder(BorderMark stone, boolean isNewest) {
+        return withMarks(stone.parcelId(), estate -> estate.withBorderMark(stone, isNewest));
+    }
+
+    public Outcome hideBorder(UUID parcelId, UUID viewerId) {
+        return withMarks(parcelId, estate -> estate.withoutBorderMark(viewerId, parcelId));
+    }
+
+    private Outcome withMarks(UUID parcelId, UnaryOperator<Estate> edit) {
+        return store.parcel(parcelId).map(Holding::estate).map(estate -> {
+            Estate edited = edit.apply(estate);
+            return edited.borderMarks().equals(estate.borderMarks()) ? Outcome.done(estate)
+                    : change(EstateChange.put(edited), estate.id());
+        }).orElseGet(() -> Outcome.refused(Refusal.NO_SUCH_PARCEL));
     }
 
     // ------------------------------------------------------------------ making the change

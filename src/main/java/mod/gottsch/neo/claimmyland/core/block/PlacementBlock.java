@@ -20,9 +20,7 @@ package mod.gottsch.neo.claimmyland.core.block;
 
 import mod.gottsch.neo.claimmyland.core.block.entity.PlacementBlockEntity;
 import mod.gottsch.neo.claimmyland.core.item.MarkerItem;
-import mod.gottsch.neo.claimmyland.server.ClaimSync;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -49,7 +47,7 @@ public abstract class PlacementBlock extends BaseEntityBlock {
         super(properties);
     }
 
-    protected abstract MarkerItem.Mode getMode();
+    public abstract MarkerItem.Mode getMode();
 
     @Override
     public RenderShape getRenderShape(BlockState state) {
@@ -72,8 +70,8 @@ public abstract class PlacementBlock extends BaseEntityBlock {
         if (state.is(newState.getBlock())) {
             return;
         }
-        if (level instanceof ServerLevel serverLevel && level.getBlockEntity(pos) instanceof PlacementBlockEntity corner) {
-            ClaimSync.hideBorder(serverLevel, corner);
+        if (!level.isClientSide() && level.getBlockEntity(pos) instanceof PlacementBlockEntity corner) {
+            corner.hideBorder();
             for (BlockPos other : corner.getCorners()) {
                 if (!other.equals(pos) && level.getBlockState(other).is(this)) {
                     level.setBlock(other, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);

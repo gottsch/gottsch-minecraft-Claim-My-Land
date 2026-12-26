@@ -44,7 +44,7 @@ public class CitizenPlacementBlock extends PlacementBlock {
     }
 
     @Override
-    protected MarkerItem.Mode getMode() {
+    public MarkerItem.Mode getMode() {
         return MarkerItem.Mode.CITIZEN;
     }
 

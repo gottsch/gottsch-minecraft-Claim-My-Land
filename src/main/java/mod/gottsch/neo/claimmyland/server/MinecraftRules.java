@@ -65,14 +65,18 @@ final class MinecraftRules implements ServerRules {
 
     @Override
     public ClaimRules claimRules() {
+        return new ClaimRules(claimSettings());
+    }
+
+    ClaimSettings claimSettings() {
         Config.General config = Config.SERVER.general;
         Map<EstateType, Limits> limits = new EnumMap<>(EstateType.class);
         for (EstateType type : EstateType.values()) {
             limits.put(type, new Limits(config.maxParcelSide.get(), config.maxParcelsPerEstate.get(),
                     type == EstateType.NATION ? orNoLimit(config.maxNationArea.get()) : Long.MAX_VALUE));
         }
-        return new ClaimRules(new ClaimSettings(config.parcelBufferRadius.get(), config.nationParcelBufferRadius.get(),
-                config.nationReserveRadius.get(), config.nationOutposts.get(), limits, buildLimits));
+        return new ClaimSettings(config.parcelBufferRadius.get(), config.nationParcelBufferRadius.get(),
+                config.nationReserveRadius.get(), config.nationOutposts.get(), limits, buildLimits);
     }
 
     private static long orNoLimit(int setting) {
@@ -99,7 +103,7 @@ final class MinecraftRules implements ServerRules {
 
     @Override
     public AccessPolicy startingAccess(EstateType type) {
-        return AccessPolicy.startingWith(type, Config.SERVER.visitorAccess.starting.get(type).get());
+        return Config.SERVER.visitorAccess.startingFor(type);
     }
 
     @Override

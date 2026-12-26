@@ -383,8 +383,11 @@ public class AccessTests {
     public static void theServerChoosesWhatNewEstatesStartWith(GameTestHelper helper) {
         Stage.play(helper, stage -> {
             Estate before = stage.personal(stage.alice, "before", X, Y, Z, 16, 16, 16);
-            stage.set(Config.SERVER.visitorAccess.starting.get(EstateType.PERSONAL),
-                    List.of("doors=everyone", "monsters=everyone"));
+            var starting = Config.SERVER.visitorAccess.starting.get(EstateType.PERSONAL);
+            stage.set(starting.get(AccessGroup.DOORS), Visitors.EVERYONE);
+            stage.set(starting.get(AccessGroup.MONSTERS), Visitors.EVERYONE);
+            stage.set(starting.get(AccessGroup.ANIMALS), Visitors.NOBODY);
+            stage.set(starting.get(AccessGroup.VILLAGERS), Visitors.NOBODY);
             Estate after = stage.personal(stage.alice, "after", X + 50, Y, Z, 16, 16, 16);
             stage.checkEquals("a new one", AccessPolicy.NONE.withGroup(AccessGroup.DOORS, Visitors.EVERYONE)
                     .withGroup(AccessGroup.MONSTERS, Visitors.EVERYONE), after.access());

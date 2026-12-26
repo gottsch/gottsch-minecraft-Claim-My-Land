@@ -20,6 +20,7 @@ package mod.gottsch.neo.claimmyland.server;
 
 import com.google.gson.JsonElement;
 import mod.gottsch.neo.claimmyland.ClaimMyLand;
+import mod.gottsch.neo.claimmyland.core.claim.ClaimSettings;
 import mod.gottsch.neo.claimmyland.core.claim.EstateStore;
 import mod.gottsch.neo.claimmyland.core.claim.Holding;
 import mod.gottsch.neo.claimmyland.core.config.Config;
@@ -57,12 +58,14 @@ public final class Claims {
     private final MinecraftServer server;
     private final WorldClaims world;
     private final EstateService service;
+    private final MinecraftRules rules;
     /** Players that no one could name. Asking again would ask Mojang again. */
     private final Set<UUID> nameless = new HashSet<>();
 
     private Claims(MinecraftServer server, WorldClaims world, MinecraftRules rules) {
         this.server = server;
         this.world = world;
+        this.rules = rules;
         this.service = new EstateService(world.store(), rules, (before, after) -> {
             world.setDirty();
             ClaimSync.changed(server, before, after);
@@ -114,6 +117,10 @@ public final class Claims {
         return get().service;
     }
 
+    static ClaimSettings settings() {
+        return get().rules.claimSettings();
+    }
+
     /**
      * Replaces everything with what a backup holds. Reads all of it before changing anything.
      *
@@ -121,9 +128,8 @@ public final class Claims {
      */
     public static int restore(JsonElement backup, String fileName) {
         Claims claims = get();
-        claims.world.replace(WorldClaims.readBackup(backup, fileName, new MinecraftRules(claims.server).claimRules()));
+        claims.world.replace(WorldClaims.readBackup(backup, fileName, claims.rules.claimRules()));
         for (ServerPlayer player : claims.server.getPlayerList().getPlayers()) {
-            ClaimSync.forget(player);
             ClaimSync.sendAll(player);
         }
         return claims.world.store().all().stream().mapToInt(estate -> estate.parcels().size()).sum();

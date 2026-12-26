@@ -23,6 +23,7 @@ import mod.gottsch.neo.claimmyland.core.claim.AccessKind;
 import mod.gottsch.neo.claimmyland.core.claim.AccessPolicy;
 import mod.gottsch.neo.claimmyland.core.claim.BlockException;
 import mod.gottsch.neo.claimmyland.core.claim.BlockSpot;
+import mod.gottsch.neo.claimmyland.core.claim.BorderMark;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRequest.Tool;
 import mod.gottsch.neo.claimmyland.core.claim.ClaimRules;
@@ -33,6 +34,7 @@ import mod.gottsch.neo.claimmyland.core.claim.EstateStore;
 import mod.gottsch.neo.claimmyland.core.claim.EstateType;
 import mod.gottsch.neo.claimmyland.core.claim.NationAccess;
 import mod.gottsch.neo.claimmyland.core.claim.Parcel;
+import mod.gottsch.neo.claimmyland.core.claim.Problem;
 import mod.gottsch.neo.claimmyland.core.claim.Reason;
 import mod.gottsch.neo.claimmyland.core.claim.RectFootprint;
 import mod.gottsch.neo.claimmyland.core.claim.Visitors;
@@ -577,11 +579,48 @@ class EstateServiceTest implements ServerRules {
     @Test
     void anyoneMayLookAtABorder() {
         Estate a = claim(ANN, Tool.PERSONAL_DEED, null, box(0, 0, 10, 10));
-        assertEquals(Set.of(BOB), ok(service.showBorder(a.id(), BOB, true)).borderViewers());
-        assertEquals(Set.of(), ok(service.showBorder(a.id(), BOB, false)).borderViewers());
+        UUID parcel = a.parcels().get(0).id();
+        BorderMark stone = new BorderMark(BOB, parcel, 64);
+        assertEquals(List.of(stone), ok(service.showBorder(stone, true)).borderMarks());
+        int before = changes;
+        ok(service.showBorder(stone, true));
+        ok(service.hideBorder(parcel, ANN));
+        assertEquals(before, changes, "nothing changed, so nobody needs to be told");
+        assertEquals(List.of(), ok(service.hideBorder(parcel, BOB)).borderMarks());
+        refuses(Refusal.NO_SUCH_PARCEL, service.hideBorder(UUID.randomUUID(), BOB));
+    }
+
+    @Test
+    void borderStonesStayWithTheirParcel() {
+        Estate a = claim(ANN, Tool.PERSONAL_DEED, null, box(0, 0, 10, 10));
+        Estate b = claim(ANN, Tool.PERSONAL_DEED, null, box(10, 0, 10, 10));
+        BorderMark onA = new BorderMark(ANN, a.parcels().get(0).id(), 64);
+        BorderMark onB = new BorderMark(ANN, b.parcels().get(0).id(), 65);
+        ok(service.showBorder(onA, true));
+        ok(service.showBorder(onB, true));
+        Estate joined = ok(service.join(Actor.player(ANN), a.id(), b.id()));
+        assertEquals(List.of(onB, onA), joined.borderMarks(), "the estate that goes on decides about the floor");
+        Estate split = ok(service.split(Actor.player(ANN), onB.parcelId()));
+        assertEquals(List.of(onA), store.get(a.id()).orElseThrow().borderMarks());
+        assertEquals(List.of(onB), store.parcel(onB.parcelId()).orElseThrow().estate().borderMarks(), "" + split);
     }
 
     // ------------------------------------------------------------------ the loophole
+
+    /** A client judges its preview without the server, and has to come to the same conclusion. */
+    private void previewAgrees(ClaimRequest request) {
+        Outcome outcome = service.tryClaim(request);
+        if (!outcome.isServerOnly()) {
+            assertEquals(outcome.problems().stream().map(this::describe).toList(),
+                    claimRules().preview(store, request).problems().stream().map(this::describe).toList());
+        }
+    }
+
+    /** Without the ID of the new estate, which is made up each time. */
+    private String describe(Problem problem) {
+        boolean isKnown = problem.otherId() != null && store.get(problem.otherId()).isPresent();
+        return problem.reason() + " " + (isKnown ? problem.otherId() : "new") + " " + problem.columns();
+    }
 
     /** Section 7 of the plan: however requests are combined, citizen land never becomes Personal. */
     @Test
@@ -601,6 +640,7 @@ class EstateServiceTest implements ServerRules {
                     land = box(random.nextInt(3) * 60, 0, 60, 60);
                 }
                 ClaimRequest request = new ClaimRequest(player, tool, a == null ? null : a.id(), true, land);
+                previewAgrees(request);
                 if (a == null || random.nextInt(3) == 0) {
                     service.claim(request);
                 } else {
